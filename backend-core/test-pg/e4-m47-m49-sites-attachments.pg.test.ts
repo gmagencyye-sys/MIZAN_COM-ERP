@@ -10,6 +10,8 @@ import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } fr
 import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import { createInMemoryPrivateMediaStorage } from "../src/security/media-validator.js";
+import { ATTACHMENT_TARGET_READ_PERMISSION, ATTACHMENT_TARGET_TABLES } from "../src/contracts/m47-m49-schemas.js";
+import { hasPermission } from "../src/security/permissions.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb } from "./isolated-db.js";
 
@@ -28,6 +30,8 @@ async function seed(db: SqlExecutor) {
     owner: randomUUID(), operator: randomUUID(), viewer: randomUUID(), ownerB: randomUUID(),
     wsA: randomUUID(), wsB: randomUUID(), aeA: randomUUID(), aeB: randomUUID(),
     hqA: randomUUID(), openProject: randomUUID(), finalProject: randomUUID(), projectB: randomUUID(),
+    ledgerAccountA: randomUUID(), partyIdentityA: randomUUID(), partyLinkA: randomUUID(), fiscalPeriodA: randomUUID(),
+    salesInvoiceA: randomUUID(), supplierInvoiceA: randomUUID(), salesOrderA: randomUUID(), purchaseOrderA: randomUUID(), expenseA: randomUUID(),
   };
   for (const [id, name] of [
     [ids.owner, "owner"], [ids.operator, "operator"], [ids.viewer, "viewer"], [ids.ownerB, "ownerb"],
@@ -55,6 +59,62 @@ async function seed(db: SqlExecutor) {
       [ae]
     );
   }
+  await db.query(
+    `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code)
+     VALUES ($1,$2,'E4-ATT-EXP','E4 attachment test expense account','expense','debit','SAR')`,
+    [ids.ledgerAccountA, ids.aeA]
+  );
+  await db.query(
+    `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name)
+     VALUES ($1,$2,'E4 attachment matrix party')`,
+    [ids.partyIdentityA, ids.wsA]
+  );
+  await db.query(
+    `INSERT INTO public.accounting_entity_party_links
+       (id, accounting_entity_id, workspace_party_id, party_kind, code, currency_code, control_account_id)
+     VALUES ($1,$2,$3,'both','E4-ATT-PARTY','SAR',$4)`,
+    [ids.partyLinkA, ids.aeA, ids.partyIdentityA, ids.ledgerAccountA]
+  );
+  await db.query(
+    `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date)
+     VALUES ($1,$2,'E4-ATT-2026','E4 attachment matrix 2026','2026-01-01','2026-12-31')`,
+    [ids.fiscalPeriodA, ids.aeA]
+  );
+  await db.query(
+    `INSERT INTO public.sales_invoices
+       (id, accounting_entity_id, document_number, party_link_id, fiscal_period_id, issue_date, due_date,
+        currency_code, exchange_rate, subtotal_minor, grand_total_minor, idempotency_key, request_hash,
+        entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
+        updated_by_user_id, updated_by_name)
+     VALUES ($1,$2,'E4-ATT-SI',$3,$4,'2026-01-01','2026-01-31','SAR',1,100,100,$5,$6,
+             'Entity',$7,'Owner','owner',$7,'Owner')`,
+    [ids.salesInvoiceA, ids.aeA, ids.partyLinkA, ids.fiscalPeriodA, `si-${ids.salesInvoiceA}`, "a".repeat(64), ids.owner]
+  );
+  await db.query(
+    `INSERT INTO public.supplier_invoices
+       (id, accounting_entity_id, document_number, party_link_id, fiscal_period_id, issue_date, due_date,
+        currency_code, exchange_rate, subtotal_minor, grand_total_minor, idempotency_key, request_hash,
+        entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
+        updated_by_user_id, updated_by_name)
+     VALUES ($1,$2,'E4-ATT-PI',$3,$4,'2026-01-01','2026-01-31','SAR',1,100,100,$5,$6,
+             'Entity',$7,'Owner','owner',$7,'Owner')`,
+    [ids.supplierInvoiceA, ids.aeA, ids.partyLinkA, ids.fiscalPeriodA, `pi-${ids.supplierInvoiceA}`, "b".repeat(64), ids.owner]
+  );
+  await db.query(
+    `INSERT INTO public.sales_orders (id, accounting_entity_id, document_number, party_link_id, order_date, currency_code, grand_total_minor, created_by_user_id)
+     VALUES ($1,$2,'E4-ATT-SO',$3,'2026-01-01','SAR',100,$4)`,
+    [ids.salesOrderA, ids.aeA, ids.partyLinkA, ids.owner]
+  );
+  await db.query(
+    `INSERT INTO public.purchase_orders (id, accounting_entity_id, document_number, party_link_id, order_date, currency_code, grand_total_minor, created_by_user_id)
+     VALUES ($1,$2,'E4-ATT-PO',$3,'2026-01-01','SAR',100,$4)`,
+    [ids.purchaseOrderA, ids.aeA, ids.partyLinkA, ids.owner]
+  );
+  await db.query(
+    `INSERT INTO public.expenses (id, accounting_entity_id, document_number, fiscal_period_id, expense_date, expense_account_id, currency_code, amount_minor, description, created_by_user_id)
+     VALUES ($1,$2,'E4-ATT-EXP',$3,'2026-01-01',$4,'SAR',100,'E4 attachment matrix expense',$5)`,
+    [ids.expenseA, ids.aeA, ids.fiscalPeriodA, ids.ledgerAccountA, ids.owner]
+  );
   await db.query(
     `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
      VALUES ($1,$3,'owner','active'), ($1,$4,'operator','active'), ($1,$5,'viewer','active'), ($2,$6,'owner','active')`,
@@ -363,6 +423,35 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       `);
 
       let expectedUsed = 0n;
+      const baseForAttachments = `/api/v1/entities/${w.aeA}/attachments`;
+      const matrixTargets = [
+        ["sales_invoices", w.salesInvoiceA],
+        ["supplier_invoices", w.supplierInvoiceA],
+        ["sales_orders", w.salesOrderA],
+        ["purchase_orders", w.purchaseOrderA],
+        ["expenses", w.expenseA],
+        ["work_orders", workOrderId],
+        ["projects", w.openProject],
+      ] as const;
+      assert.deepEqual(new Set(matrixTargets.map(([table]) => table)), new Set(ATTACHMENT_TARGET_TABLES),
+        "the upload/archive matrix must cover the complete closed target table list");
+      const attachmentReadRoles = ["owner", "admin", "accountant", "operator", "viewer"] as const;
+      const rolesWithAttachmentRead = attachmentReadRoles.filter((role) => hasPermission(role, "attachment.read"));
+      const rolesMissingTargetRead = rolesWithAttachmentRead.flatMap((role) =>
+        ATTACHMENT_TARGET_TABLES.filter((table) => !hasPermission(role, ATTACHMENT_TARGET_READ_PERMISSION[table]))
+          .map((table) => ({ role, table, permission: ATTACHMENT_TARGET_READ_PERMISSION[table] }))
+      );
+      assert.deepEqual(rolesMissingTargetRead, [],
+        "permissions.ts has no role with attachment.read but without target-read permission; no valid 403 role case exists");
+      for (const [table, targetId] of matrixTargets) {
+        const uploaded = await upload(app, w.aeA, targetId, "application/pdf", PDF, { table });
+        assert.equal(uploaded.status, 201, `${table} upload: ${JSON.stringify(uploaded.json)}`);
+        const attachmentId = String(uploaded.json.data!["attachment"].id);
+        const archived = await command(app, "POST", `${baseForAttachments}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1, `matrix-archive-${table}`);
+        assert.equal(archived.status, 200, `${table} archive: ${JSON.stringify(archived.json)}`);
+        assert.equal(archived.json.data!["attachment"].status, "archived");
+        expectedUsed += BigInt(PDF.length);
+      }
       for (const [mime, bytes] of [["image/png", PNG], ["image/jpeg", JPEG], ["image/webp", WEBP]] as const) {
         const r = await upload(app, w.aeA, w.openProject, mime, bytes);
         assert.equal(r.status, 201, `${mime}: ${JSON.stringify(r.json)}`);
