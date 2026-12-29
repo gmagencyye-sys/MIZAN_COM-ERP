@@ -111,6 +111,11 @@ function mapE3PgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+  if (code === "23P01") {
+    throwMapped(new MizanApiError("CONFLICT", "The selected booking resource is already reserved for part of this time range.", {
+      conflict_reason: "BOOKING_SLOT_UNAVAILABLE",
+    }));
+  }
   if (code === "23505") {
     throwMapped(
       new MizanApiError("CONFLICT", "A record with the same unique code or identifier already exists.", {
