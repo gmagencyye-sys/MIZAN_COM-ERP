@@ -7186,6 +7186,7 @@ export interface UpdateWorkOrderPayload {
   readonly scheduled_date?: string;
   readonly currency_code?: string;
   readonly estimated_cost_minor?: string;
+  readonly actual_cost_minor?: string;
   readonly project_id?: string | null;
   readonly fixed_asset_id?: string | null;
   readonly cost_center_id?: string | null;
