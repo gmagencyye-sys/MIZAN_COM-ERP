@@ -77,3 +77,12 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 - M44 (PR #30): Web/REST/PostgreSQL merged; exact PR Run `52599731162` and main-push Run `52601253574` each passed 10/10 on the exact respective heads. Android Cloud remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
 - M46 (PR #30): Web/REST/PostgreSQL merged; the same exact PR and main-push runs passed 10/10. Android Cloud remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
 - These CI results do not establish cross-platform parity. No Android app/** or Room v8 change, E5 unlock, waiver, or deferral is claimed. C01–C09 remain `NOT_VERIFIED`.
+
+
+## M47 / M49 parity status — PR #32
+
+| Surface | Status | Notes |
+|---|---|---|
+| Web | IMPLEMENTED — CI PENDING | Online-Only AR/EN interface; Light/Dark; controls gated by actor permissions; Chromium lifecycle test added. |
+| Cloud API / PostgreSQL | IMPLEMENTED — CI PENDING | Migration 0040, RLS=152, NOBYPASSRLS reclaim owner, storage lifecycle and target-read checks. |
+| Android | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE | No Android implementation is claimed; parity remains open until the Android freeze is lifted. |

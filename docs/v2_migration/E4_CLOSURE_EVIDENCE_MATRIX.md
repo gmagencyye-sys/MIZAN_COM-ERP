@@ -427,3 +427,14 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 - Main baseline after PR #30: 39 migrations (`0001..0039`), FORCE RLS = 152, canonical permissions = 257.
 - PR #30 used the Owner-authorized override of pending Claude exact-head review; do not describe the merge as Claude-approved. OpenAPI P2-01 was repaired before merge. P3-02, P3-03 and P3-06 remain tracked, not closed.
 - This table records Web/REST/PG CI closure evidence only. It does not set Android rows to MATCHED, close E4 as an aggregate, or verify C01–C09.
+
+
+## PR #32 — M47 / M49 evidence (2026-12-30)
+
+| Area | Evidence / current status |
+|---|---|
+| Migration / RLS | Migration 0040 only; FORCE RLS remains 152. Reclaim SECURITY DEFINER ownership is explicitly `mizan_owner` with NOSUPERUSER/NOBYPASSRLS and scoped grants/policy. Search path: `pg_catalog, pg_temp`. |
+| PostgreSQL tests | Added `e4-m47-m49-sites-attachments.pg.test.ts`; includes site caps/cycles/main transfer, active warehouse/open work-order blockers, attachment validation, orphan cleanup after DB insert failure, target-read authorization, archive/purge replay, negative RELEASE and 0.00 GL delta. Exact-head CI pending. |
+| Web | Added `SitesAttachmentsView.tsx` and API client methods; AR/EN, RTL/LTR, Light/Dark tokens, Online-Only and permission-gated controls. Static Web tests added. |
+| Chromium | Extended Batch 3 browser runner with waitFor-based M47 create/main transfer and M49 upload/archive/purge assertions, quota RELEASE and unchanged GL balance. Exact-head CI pending. |
+| D8 flags | Existing registry flags retained; no permission catalog changes. Explicit test/evidence still to be confirmed by final CI. |

@@ -3597,3 +3597,16 @@ This is an append-only addendum. Prior execution history is retained without rew
 ### Current baseline and next gate
 - Verified main SHA: `5162cc23fc589c17ad60e4c44fd4d1a15961f665`; forward migrations `0001..0039` (39); FORCE RLS = 152; canonical permissions = 257.
 - Docs-only sync branch: `docs/sync-pr30-truth-and-progress`. Its own CI and later main-push CI are intentionally not recorded until they complete. No PR #31 / M47+M49 implementation is authorized by this documentation update.
+
+
+## PR #32 — M47 Sites + M49 Attachments (ChatGPT writer handoff, 2026-12-30)
+
+- Ownership: the Owner explicitly transferred PR #32 writing from Claude to ChatGPT; Claude remains independent reviewer. Handoff is recorded in `BRIDGE.md` on `coord/ai-bridge`.
+- Baseline revalidated before edits: `main=448b8b78462a297e3d7132dbe51dddd4ae145437`; PR #32 head was `8766e9526c5a5bf50e0c6736220ad52c09c5c608`, with main identical. Subsequent commits are confined to the PR feature branch.
+- Added the Owner-supplied `backend-core/test-pg/e4-m47-m49-sites-attachments.pg.test.ts` first. The first live PostgreSQL run exposed invalid short test tokens (minimum token length is enforced by `trusted-context.ts`); fixtures were corrected to long tokens without weakening the expected 403.
+- Added live PG assertions for active-warehouse and open-work-order site deactivation blockers, main-site transfer, viewer attachment download with target `*.read` permission, DB-failure orphan-file cleanup, negative single RELEASE, idempotent purge, and zero GL movement.
+- Hardened `fn_m49_reclaim_attachment`: its SECURITY DEFINER owner is explicitly `mizan_owner` (NOSUPERUSER/NOBYPASSRLS), with narrowly scoped table grants and an owner-only membership SELECT policy. Target-table SELECT is granted to that role so final-state checks run under FORCE RLS.
+- Added bilingual AR/EN Web workspace for M47/M49, Online-Only fail-closed behavior, Light/Dark tokens, and permission-gated controls. Added static Web tests and Chromium lifecycle coverage (site create/main transfer; attachment upload/archive/purge; negative RELEASE; GL unchanged).
+- Migration `0040` function search path is deliberately `pg_catalog, pg_temp` (not `pg_catalog, public`).
+- Local execution was not available from this session; validation is being performed on exact branch heads via GitHub CI. Runs 711 (old head) succeeded 10/10 but had no M47/M49 test; runs 713+ are new-head validation and must not be treated as final until the latest head reaches 10/10.
+- Status at this documentation update: implementation in progress; no RELEASE_READY issued; PR remains Draft; no merge and no M50.
