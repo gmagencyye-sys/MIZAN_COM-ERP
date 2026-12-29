@@ -732,6 +732,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         "v_reconciliation_fixed_assets",
       ]) {
         const reconciliation = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
+        assert.ok(reconciliation.rows.length > 0, `${view} must return reconciliation rows`);
         for (const row of reconciliation.rows) {
           assert.equal(row.variance_minor, "0", `${view} must remain 0.00 after cancellation with actual spend`);
         }
@@ -834,6 +835,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         "v_reconciliation_fixed_assets",
       ]) {
         const rec = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
+        assert.ok(rec.rows.length > 0, `${view} must return reconciliation rows`);
         for (const r of rec.rows) {
           assert.equal(r.variance_minor, "0", `${view} must have 0 variance`);
         }
