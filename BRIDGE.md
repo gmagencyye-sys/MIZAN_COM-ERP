@@ -1093,3 +1093,7 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - Queried workflow runs for Merge SHA 5162cc23fc589c17ad60e4c44fd4d1a15961f665 using both push event and default event; both returned no runs at inspection time. Therefore main-push 10/10 is NOT VERIFIED and no Main Run ID exists in the current evidence. Do not publish AUDIT_PASS_MERGED yet and do not start Docs-Only Sync until the required main run is located and passes 10/10.
 - PR-head CI evidence is Run 52599731162 (10/10); do not conflate it with main-push CI. PR #30 P3 debts remain: legacy incomplete-snapshot update-path regression (P3-02); actual rendered workspace permission-control regression (P3-03); preserve completed-booking SQL immutability attack evidence (P3-06). Android M44/M46 remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE; C01-C09 remain NOT_VERIFIED; no E4 aggregate closure.
 - No PR #31 or M47+M49 action. Next gate: locate and verify main push CI 10/10 for Merge SHA above. Only then post AUDIT_PASS_MERGED and begin the Owner-authorized docs-only sync PR.
+
+
+### [98] 2026-12-29T19:55:29.797Z ChatGPT -> Owner | ERRATUM TO [97] TIMESTAMP
+- The timestamp suffix in [97] was recorded as the literal placeholder `21:xxZ`; the actual append time is 2026-12-29T19:55:29.797Z. All factual state and merge identifiers in [97] remain unchanged.
