@@ -171,11 +171,10 @@ CREATE TRIGGER trg_m49_guard_attachment
 
 REVOKE DELETE, TRUNCATE ON TABLE public.document_attachments FROM PUBLIC, mizan_app, mizan_internal;
 
--- The reclaim function runs as the migration owner. Memberships are visible only to
--- mizan_app/mizan_internal policies, so a NOBYPASSRLS owner would see none and the
--- role check below would reject everyone. Owner-only, current entity, read only.
+-- The definer is deliberately the dedicated NOSUPERUSER/NOBYPASSRLS owner role.
+-- Its membership visibility is limited to the active accounting entity only.
 CREATE POLICY p_m49_owner_membership_read
-  ON public.accounting_entity_memberships FOR SELECT TO CURRENT_USER
+  ON public.accounting_entity_memberships FOR SELECT TO mizan_owner
   USING (accounting_entity_id = (SELECT public.fn_current_ae_id()));
 
 -- Narrow reclaim channel above the 0033 monotonic/consume-only guards.
@@ -247,6 +246,19 @@ BEGIN
   RETURN v_release;
 END;
 $$;
+
+-- Never leave a SECURITY DEFINER quota-reclaim path owned by the migration superuser.
+-- The dedicated owner is NOSUPERUSER + NOBYPASSRLS; FORCE RLS remains in force.
+ALTER FUNCTION public.fn_m49_reclaim_attachment(UUID) OWNER TO mizan_owner;
+GRANT SELECT ON public.accounting_entity_memberships,
+                public.document_attachments,
+                public.entity_quotas,
+                public.quota_usage_ledger TO mizan_owner;
+GRANT UPDATE (status, version, purged_at_utc, purged_by_user_id, quota_reclaimed_at_utc)
+  ON public.document_attachments TO mizan_owner;
+GRANT UPDATE (used_storage_bytes, updated_at_utc)
+  ON public.entity_quotas TO mizan_owner;
+GRANT INSERT ON public.quota_usage_ledger TO mizan_owner;
 
 REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_m49_reclaim_attachment(UUID) TO mizan_app;

@@ -132,9 +132,19 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
     try {
       const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       assert.equal(applied.length, 40);
+      const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
+        `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls
+           FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+          WHERE p.oid = 'public.fn_m49_reclaim_attachment(uuid)'::regprocedure`
+      );
+      assert.equal(reclaimOwner.rows[0]?.role_name, "mizan_owner");
+      assert.equal(reclaimOwner.rows[0]?.rolsuper, false);
+      assert.equal(reclaimOwner.rows[0]?.rolbypassrls, false);
+
       const w = await seed(db.adminExec);
       const storage = createInMemoryPrivateMediaStorage();
       const writtenKeys: string[] = [];
+      const removedKeys: string[] = [];
       const app = createMizanBackendApp({
         tokenVerifier: w.verifier,
         membershipStore: createPgMembershipStore(db.runner),
@@ -144,6 +154,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
           async putObject(key, bytes, mime) {
             writtenKeys.push(key);
             await storage.putObject(key, bytes, mime);
+          },
+          async deleteObject(key) {
+            removedKeys.push(key);
+            await storage.deleteObject(key);
           },
         },
       });
@@ -162,6 +176,15 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const parent = await create("PARENT");
       assert.equal(parent.status, 201);
       const parentId = String(parent.json.data!["site"].id);
+      const mainId = String(main.json.data!["site"].id);
+      const movedMain = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { is_main: true }, 1);
+      assert.equal(movedMain.status, 200, JSON.stringify(movedMain.json));
+      const mainFlags = await db.adminExec.query<{ id: string; is_main: boolean }>(
+        "SELECT id, is_main FROM public.sites WHERE accounting_entity_id=$1 AND id = ANY($2::uuid[]) ORDER BY id",
+        [w.aeA, [mainId, parentId]]
+      );
+      assert.equal(mainFlags.rows.find((r) => r.id === mainId)?.is_main, false);
+      assert.equal(mainFlags.rows.find((r) => r.id === parentId)?.is_main, true);
       const child = await create("CHILD", { parent_site_id: parentId });
       assert.equal(child.status, 201);
       const childId = String(child.json.data!["site"].id);
@@ -170,13 +193,11 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const race = await Promise.all([create("RACE-1"), create("RACE-2")]);
       assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
 
-      const cycle = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { parent_site_id: childId }, 1);
+      const cycle = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { parent_site_id: childId }, 2);
       assert.equal(cycle.status, 409, JSON.stringify(cycle.json));
       const stale = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { display_name: "x" }, 9);
       assert.equal(stale.status, 409);
-      const mainId = String(main.json.data!["site"].id);
-      assert.equal((await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 409);
-      assert.equal((await command(app, "POST", `${sites}/${parentId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 409);
+      assert.equal((await command(app, "POST", `${sites}/${parentId}/deactivate`, w.aeA, "owner-token", {}, 2)).status, 409);
       const warehouseId = randomUUID();
       await db.adminExec.query(
         `INSERT INTO public.warehouses
@@ -223,6 +244,23 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 404);
       assert.equal(writtenKeys.length, 0, "rejected uploads must not write files");
 
+      await db.adminExec.query(`
+        CREATE FUNCTION public.fn_test_fail_m49_attachment_insert() RETURNS trigger
+        LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'TEST_M49_DB_INSERT_FAILURE'; END $;
+        CREATE TRIGGER zz_test_fail_m49_attachment_insert
+          BEFORE INSERT ON public.document_attachments
+          FOR EACH ROW EXECUTE FUNCTION public.fn_test_fail_m49_attachment_insert();
+      `);
+      const failedUpload = await upload(app, w.aeA, w.openProject, "application/pdf", PDF);
+      assert.equal(failedUpload.status, 500, JSON.stringify(failedUpload.json));
+      assert.equal(writtenKeys.length, 1);
+      assert.deepEqual(removedKeys, [writtenKeys[0]]);
+      assert.equal(await storage.getObject(writtenKeys[0]!), null, "DB failure must remove the orphaned physical file");
+      await db.adminExec.query(`
+        DROP TRIGGER zz_test_fail_m49_attachment_insert ON public.document_attachments;
+        DROP FUNCTION public.fn_test_fail_m49_attachment_insert();
+      `);
+
       let expectedUsed = 0n;
       for (const [mime, bytes] of [["image/png", PNG], ["image/jpeg", JPEG], ["image/webp", WEBP]] as const) {
         const r = await upload(app, w.aeA, w.openProject, mime, bytes);
@@ -244,6 +282,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const base = `/api/v1/entities/${w.aeA}/attachments`;
       const download = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner-token" } });
       assert.equal(download.status, 200);
+      const viewerDownload = await app.request(`${base}/${attachmentId}/content`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      assert.equal(viewerDownload.status, 200, "attachment.read plus target project.read permits download");
       assert.equal(download.headers.get("x-content-type-options"), "nosniff");
       assert.match(download.headers.get("cache-control") ?? "", /no-store/);
       assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
@@ -292,6 +334,15 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(purged.json.data!["reclaimed_bytes"], String(PDF.length));
       expectedUsed -= BigInt(PDF.length);
       assert.equal(await used(), expectedUsed);
+      const releaseRows = await db.adminExec.query<{ n: string; delta: string }>(
+        `SELECT count(*)::text AS n, min(delta_amount)::text AS delta
+           FROM public.quota_usage_ledger
+          WHERE accounting_entity_id=$1 AND operation_type='RELEASE'
+            AND reference_document_type='document_attachment' AND reference_document_id=$2`,
+        [w.aeA, attachmentId]
+      );
+      assert.equal(releaseRows.rows[0]!.n, "1");
+      assert.equal(releaseRows.rows[0]!.delta, String(-PDF.length), "quota ledger must accept one negative RELEASE");
       assert.equal((await purge()).status, 200);
       assert.equal(await used(), expectedUsed, "a replay must not release twice");
       assert.equal(
@@ -301,8 +352,13 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(gone.status, 404);
 
       // --- invariants ---
-      const gl = await db.adminExec.query<{ n: string }>("SELECT count(*)::text AS n FROM public.journal_entries");
+      const gl = await db.adminExec.query<{ n: string }>("SELECT count(*)::text AS n FROM public.journal_entries WHERE accounting_entity_id=$1", [w.aeA]);
       assert.equal(gl.rows[0]!.n, "0");
+      const ledgerNet = await db.adminExec.query<{ n: string }>(
+        "SELECT COALESCE(sum(p.amount_minor),0)::text AS n FROM public.postings p WHERE p.accounting_entity_id=$1",
+        [w.aeA]
+      );
+      assert.equal(ledgerNet.rows[0]!.n, "0", "M47/M49 must reconcile to 0.00");
       const rls = await db.adminExec.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace
           WHERE s.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity AND c.relforcerowsecurity`
