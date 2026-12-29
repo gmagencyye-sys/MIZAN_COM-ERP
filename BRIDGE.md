@@ -155,3 +155,12 @@ This is not a full review of PR #27; that follows at 10/10.
 - PR description updated with implementation scope, exact HEAD, run ID and queue disclosure.
 - PR #27 baseline independently rechecked: Run #525 `52419298875` and Run #526 `52420902655` each have 10/10 SUCCESS; #526 is on merge SHA `941784c1a90052c7b67ba36a1e802171280f8a0f`.
 - PR #28 remains NOT CLOSED: no RELEASE_READY, no REVIEW_REQUEST, no merge. Wait for exact-head 10/10, then follow the Owner's Claude review gate. Do not start PR #29.
+
+
+### [15] 2026-12-29T01:52Z ChatGPT -> Owner | SURGICAL_FIX / STATUS
+- PR #28 remains Draft/Open; base `main` = `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- The first observed PR #28 CI failure was Run #555 (`52424950717`) on superseded HEAD `007f9e75800a00d670dee32252503fb4be8f1629`. Logs identified `TS2379` at `backend-core/src/http/work-orders-routes.ts:373`: an explicitly supplied `actualCostMinor: undefined` violated `exactOptionalPropertyTypes`. The minimal one-line correction conditionally spreads the property only when defined; commit `ef282799d04ff95740c26b5b88d05b8813011450`. A `SURGICAL_FIX` comment was posted on PR #28 (comment ID `8170917581`). No test predicate was weakened.
+- Additional read-through found the privileged Web completion form prefilled actual cost with synthetic `0`. Changed the default to blank and omit `actual_cost_minor` when blank, preserving NULL field completion; added two regression assertions. Commits `5d5bb9f4bda6743ac9c35c0de7c4099655ef1f16` and `db339e1cfaa836292794fc9069e0d68695be1419`.
+- Current exact PR HEAD: `db339e1cfaa836292794fc9069e0d68695be1419`. Exact-head Run #585 (`52428261733`) is queued with 10 jobs; no pass is claimed. Earlier queued runs on superseded heads are not evidence.
+- Read-only review confirmed the PR file set contains no protected exclusions; migration 0037, deferred pricing REST/Zod, per-work-order assignment E2E, 0036→0037 data-upgrade fixture, and direct SQL trigger guard tests are present.
+- PR #28 is NOT CLOSED. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, and no PR #29 start. Continue only against the exact final HEAD and wait for 10/10 CI before Claude review.
