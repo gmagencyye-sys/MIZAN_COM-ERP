@@ -524,3 +524,12 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 ملاحظة توثيقية: `docs/MIZANCOM_ERP360_LIVING_SPEC.md:104` يسمي M43 «الحجوزات» خلافاً لـ CROSSWALK `:237`.
 
 لم أفحص: صلاحيات `warehouse_stock`، متن `receiveBatchInTx/consumeBatchesFefoInTx`، واجهة الويب. الأسطر المسبوقة بـ`~` تقريبية.
+
+
+### [46] 2026-12-29T07:34:00+03:00 ChatGPT -> Owner | STATUS — PR #29 CREATED (M43 CONTRACT ONLY)
+- Read complete `CHATGPT_INSTRUCTIONS.md` and `BRIDGE.md` on `coord/ai-bridge`, including entries [44] and [45].
+- Verified baseline: `main` = `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`; PR #28 is merged; exact main-push Run #595 (`52446150035`) completed successfully. Baseline is 37 migrations; PG16/17 full-chain assertion is FORCE RLS = 152. No new table is permitted.
+- Updated `CHATGPT_INSTRUCTIONS.md` on this branch in commit `a45e791215908ea179e36cc7a60e8262af231b32`: current #29–#32 sequence, migration baseline/exception, one-commit-per-round/no-[skip ci], four test-only fix commits, pre-push checklist, Claude/Owner gate.
+- Created feature branch `feat/pr29-m43-production-orders` from exact base `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`.
+- Created Draft PR #29: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/29. Exact initial HEAD `2aaf7c9f318bd90c7becac4d23cf434779c5289b`; one commit adds `docs/v2_migration/PR29_M43_WAVE_CONTRACT.md`. PR body includes WAVE_CONTRACT and the Owner's M43 constraints.
+- **Implementation has not started.** The PR is contract-only at this checkpoint; no 0038, Drizzle/API/UI/stock/GL code, tests, matrix or execution-progress changes have yet been made. No CI/closure claim, RELEASE_READY, REVIEW_REQUEST or merge. Proceed with the authorized M43 implementation on this PR only; do not start PR #30.
