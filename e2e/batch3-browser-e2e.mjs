@@ -5201,6 +5201,12 @@ async function main() {
     await m43CreatedRow.waitFor();
     await operatorPage.getByTestId("m43-complete-" + m43OrderNumber).waitFor({ state: "detached" });
     assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0);
+    await operatorPage.reload({ waitUntil: "networkidle" });
+    await operatorPage.getByTestId("nav-operations").waitFor();
+    await clickNavTestId(operatorPage, "nav-operations");
+    await operatorPage.getByTestId("operations-tab-production-orders").click();
+    await operatorPage.getByTestId("m43-order-" + m43OrderNumber).waitFor();
+    assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0, "operator cost redaction must persist after page reload");
 
     const m43Persisted = await asOwner(aeId, async (tx) => {
       const order = await tx.query(
