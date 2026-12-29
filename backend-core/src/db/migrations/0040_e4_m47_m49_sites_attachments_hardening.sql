@@ -253,7 +253,14 @@ ALTER FUNCTION public.fn_m49_reclaim_attachment(UUID) OWNER TO mizan_owner;
 GRANT SELECT ON public.accounting_entity_memberships,
                 public.document_attachments,
                 public.entity_quotas,
-                public.quota_usage_ledger TO mizan_owner;
+                public.quota_usage_ledger,
+                public.sales_invoices,
+                public.supplier_invoices,
+                public.sales_orders,
+                public.purchase_orders,
+                public.expenses,
+                public.work_orders,
+                public.projects TO mizan_owner;
 GRANT UPDATE (status, version, purged_at_utc, purged_by_user_id, quota_reclaimed_at_utc)
   ON public.document_attachments TO mizan_owner;
 GRANT UPDATE (used_storage_bytes, updated_at_utc)

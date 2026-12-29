@@ -246,7 +246,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
 
       await db.adminExec.query(`
         CREATE FUNCTION public.fn_test_fail_m49_attachment_insert() RETURNS trigger
-        LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'TEST_M49_DB_INSERT_FAILURE'; END $;
+        LANGUAGE plpgsql AS $m49_test$ BEGIN RAISE EXCEPTION 'TEST_M49_DB_INSERT_FAILURE'; END $m49_test$;
         CREATE TRIGGER zz_test_fail_m49_attachment_insert
           BEFORE INSERT ON public.document_attachments
           FOR EACH ROW EXECUTE FUNCTION public.fn_test_fail_m49_attachment_insert();
