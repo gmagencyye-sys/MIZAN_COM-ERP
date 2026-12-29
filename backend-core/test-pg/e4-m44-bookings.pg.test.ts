@@ -392,9 +392,6 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
 
       const secondInvoice = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate, idemKey: "m44-booking-invoice-2" });
       assert.equal(secondInvoice.status, 409);
-      const earlyDueDate = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: { due_date: new Date(Date.now() - 86400000).toISOString().slice(0,10) } });
-      assert.equal(earlyDueDate.status, 422);
-
       const createCompleted = async (resource: string, start: string, end: string, party?: string, key = randomUUID(), clearTaxSnapshot = false) => {
         const payload = { booking_resource_id: resource, ...(party ? { party_link_id: party } : {}), starts_at_utc: start, ends_at_utc: end, status: "confirmed" };
         const created = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload, idemKey: `m44-extra-${key}` });
@@ -414,6 +411,17 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
         assert.equal(checkOut.status, 200);
         return id;
       };
+
+      const invalidDueDateBooking = await createCompleted(resourceId, "2026-12-30T12:00Z", "2026-12-30T13:00Z", world.tenantLinkA);
+      const earlyDueDate = await signedCommand({
+        app,
+        method: "POST",
+        path: `/api/v1/bookings/${invalidDueDateBooking}/draft-invoice?ae_id=${world.aeA}`,
+        aeId: world.aeA,
+        token: "tok-m39-op-a",
+        payload: { due_date: new Date(Date.now() - 86400000).toISOString().slice(0,10) },
+      });
+      assert.equal(earlyDueDate.status, 422);
 
       const noCustomerBooking = await createCompleted(resourceId, "2026-12-30T13:00Z", "2026-12-30T14:00Z");
       const noCustomerInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noCustomerBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
