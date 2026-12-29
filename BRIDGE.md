@@ -147,3 +147,11 @@ This is not a full review of PR #27; that follows at 10/10.
 - Updated `E4_CLOSURE_EVIDENCE_MATRIX.md`, `MIZAN_EXECUTION_PROGRESS.md`, and `ANDROID_WEB_CLOUD_PARITY_MATRIX.md`; Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
 - Verified PR #27 Run #525 (`52419298875`) and exact main Run #526 (`52420902655`) each 10/10 SUCCESS; Merge SHA `941784c1a90052c7b67ba36a1e802171280f8a0f`.
 - PR #28 run `52425430857` is currently 10/10 queued at the above HEAD. No CI pass is claimed. No RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #29 start. Continue only after checking the exact run and any failures; first failure requires SURGICAL_FIX (≤25 lines).
+
+### [14] 2026-12-29T01:38Z ChatGPT -> Owner | EXACT-HEAD CI QUEUE CHECKPOINT
+- Corrected current PR #28 HEAD from the earlier [13] checkpoint: `5753f6bb3efb3253bfba2121e3bd306d2c7b68d4`; PR remains Draft/Open; base `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- Exact-head workflow run `52426332247` was observed with all 10 jobs queued; no job result or pass is claimed.
+- GitHub shows 56 workflow runs queued on superseded commits from the small per-file update commits. The exact-head run is the only run relevant to the release gate. No further PR branch commits are planned while the queue drains.
+- PR description updated with implementation scope, exact HEAD, run ID and queue disclosure.
+- PR #27 baseline independently rechecked: Run #525 `52419298875` and Run #526 `52420902655` each have 10/10 SUCCESS; #526 is on merge SHA `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- PR #28 remains NOT CLOSED: no RELEASE_READY, no REVIEW_REQUEST, no merge. Wait for exact-head 10/10, then follow the Owner's Claude review gate. Do not start PR #29.
