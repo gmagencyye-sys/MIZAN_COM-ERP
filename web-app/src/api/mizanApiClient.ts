@@ -292,6 +292,7 @@ export interface E3CrmLead {
   readonly stage: string;
   readonly owner_user_id: string;
   readonly created_at_utc: string;
+  readonly version?: number;
 }
 
 export interface E3CrmOpportunity {
@@ -306,6 +307,7 @@ export interface E3CrmOpportunity {
   readonly stage: string;
   readonly owner_user_id: string;
   readonly created_at_utc: string;
+  readonly version?: number;
 }
 
 export interface E3CrmLeadListResponse {
