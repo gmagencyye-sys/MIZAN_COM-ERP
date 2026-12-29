@@ -1565,7 +1565,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       assert.equal((await action(owner,String(orderFrom(plannedCancel)["id"]),"cancel","m43-owner-cancel-001",{cancel_reason:"planned cancellation"})).status,200);
 
       // Exact component formula rejects a fractional tick instead of rounding.
-      const inexactBom=await createBom({code:"M43-BOM-INEXACT",finished:world.itemA,component:world.itemC,output:"3",required:"2",scale:0});
+      const inexactBom=await createBom({code:"M43-BOM-INEXACT",finished:world.itemA,component:world.itemC,output:"3000",required:"2000",scale:3});
       assert.equal((await createOrder({number:"M43-INEXACT",bom:inexactBom,qty:"1000",scale:3})).status,409);
 
       // Batch-tracked raw and finished items are rejected before inventory can be touched.
