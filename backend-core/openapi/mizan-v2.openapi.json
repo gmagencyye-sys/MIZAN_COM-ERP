@@ -25945,6 +25945,10 @@
                               "type": "integer",
                               "minimum": 0
                             },
+                            "completed_pending_pricing_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
                             "cost_currency_code": {
                               "type": [
                                 "string",
@@ -26091,10 +26095,6 @@
                                   }
                                 }
                               }
-                            },
-                            "completed_pending_pricing_count": {
-                              "type": "integer",
-                              "minimum": 0
                             }
                           }
                         }
@@ -26512,6 +26512,75 @@
           },
           "409": {
             "description": "Work order already finalized"
+          },
+          "422": {
+            "description": "Invalid non-negative signed-64-bit actual_cost_minor"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/work-orders/{workOrderId}/actual-cost": {
+      "post": {
+        "operationId": "recordFinalizedWorkOrderActualCost",
+        "summary": "Record actual cost exactly once for a completed or cancelled work order that has no actual cost (M41)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordWorkOrderActualCostCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Actual cost recorded and audited; finalized work order remains frozen"
+          },
+          "403": {
+            "description": "Requires both work_order.complete and report.cost_margin.read"
+          },
+          "409": {
+            "description": "Work order is not finalized or actual cost has already been recorded"
           },
           "422": {
             "description": "Invalid non-negative signed-64-bit actual_cost_minor"
@@ -27003,75 +27072,6 @@
           },
           "422": {
             "description": "Maintenance record validation failed"
-          }
-        }
-      }
-    },
-    "/entities/{aeId}/work-orders/{workOrderId}/actual-cost": {
-      "post": {
-        "operationId": "recordFinalizedWorkOrderActualCost",
-        "summary": "Record actual cost exactly once for a completed or cancelled work order that has no actual cost (M41)",
-        "parameters": [
-          {
-            "name": "aeId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "workOrderId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordWorkOrderActualCostCommand"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Actual cost recorded and audited; finalized work order remains frozen"
-          },
-          "403": {
-            "description": "Requires both work_order.complete and report.cost_margin.read"
-          },
-          "409": {
-            "description": "Work order is not finalized or actual cost has already been recorded"
-          },
-          "422": {
-            "description": "Invalid non-negative signed-64-bit actual_cost_minor"
           }
         }
       }
