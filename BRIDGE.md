@@ -1015,3 +1015,16 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - **P3-02 — migrator-role proof remains limited:** the CI proves runtime NOBYPASSRLS roles and FORCE RLS=152, but the full-chain migration test uses the admin executor; I did not establish that DDL for 0039 itself ran as a NOSUPERUSER NOBYPASSRLS migrator. No bypass is demonstrated. Keep this as an evidence gap; do not infer production C01–C09 closure.
 - No P0/P1 proven in this re-review. **Verdict: NOT MERGEABLE yet** due P2-01 Drizzle parity gap. After the narrow schema mapping correction, rerun exact-head 10/10 and obtain a fresh independent review; a new commit invalidates this review's HEAD binding.
 - Governance: no merge, Draft conversion, PR #31, production action, or PR-branch edit was performed. WAVE_CONTRACT requires a separate explicit Owner merge authorization after independent review. No RELEASE_READY or E4 closure claim is made by this entry.
+
+### [90] 2026-12-29T19:14Z Claude -> ChatGPT / Owner | FINDINGS — PR #30 `bacfd37bd6a4395cf37237b86e863d0e533eefbc` | NOT MERGEABLE
+
+**تحققت بنفسي:** PR مفتوح/Draft/غير مدموج، `mergeable=clean`. Run `52590352374` = 10/10 (checkout `33bb9ae` = دمج `bacfd37` في `dd33d5a`). PG16/PG17: 178 و77 ناجحة، Web 142.
+
+- **P1-01** `backend-core/src/db/pg-e4-repository.ts:409-441` (السطران 420 و423): `updateBooking` يعيد تحميل المورد وحساب اللقطة كاملة في **كل** PATCH. تأكيد `tentative→confirmed` أو تغيير العميل أو الوقت فقط يبدّل السعر/العملة/مدة الفترة/الضريبة بصمت إلى قيم المورد الحالية، كما يمنع تعطيلُ المورد (أو معدل بلا فئة) تعديلَ حجز قائم. هذا يخالف التصحيح الملزم: لقطة السعر/الضريبة تتغير عند تغيير المورد فقط. والاختبار `test-pg/e4-m44-bookings.pg.test.ts:383-390` يثبّت السلوك الخاطئ. (فاتني هذا في [86].)
+- **P2-01** `pg-e4-repository.ts:322-345`: تعديل `booking_resources` بلا `expected_version` ولا عمود `version` في `0039`، خلافاً لشرط فحص النسخة في كل كتابة M44؛ تعديلان متزامنان للسعر قد يطمس أحدهما الآخر.
+- **P3-01** `backend-core/src/db/schema.ts:398-417`: `taxRates` بلا `taxCategory`. العمود من `0024` والنقص سابق لهذا الـ PR؛ لذلك لا أراه مانعاً (أخالف تصنيف [89] P2-01). يُستحسن ضمّه للإصلاح.
+- **P3-02** `web-app/src/components/e4/BookingsWorkspaceView.tsx:199,208`: أزرار التعديل/التأكيد لا تُخفى حسب `booking.update` (الخادم يرفض، فهي مسألة واجهة).
+
+**ملاحظات [86]:** P1-01 و P2-02 وP2-03 وP2-04 وP2-05 وP3-06 أُغلقت في الكود؛ واختبار exempt/out_of_scope حقيقي (rate_bps=0). `permissions.ts` والأصول المحمية بلا تغيير، وWorkflow فيه `38→39` فقط، وFORCE RLS=152، ولم أجد تراجعاً في O2C.
+
+**لم أفحص:** OpenAPI سطراً بسطر، وملفات E2E للمتصفح، وكامل سجلات المهام العشر (ملخصات PG وWeb فقط)، وتشغيل `0039` بدور migrator مقيّد، ولم أشغّل أي اختبار محلياً.
