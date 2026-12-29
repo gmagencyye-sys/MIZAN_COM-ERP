@@ -965,18 +965,9 @@ async function main() {
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
-      const contextPayload = await contextResponse.json().catch(() => null);
       const fiscalPeriodBody = await fiscalPeriodResponse.text();
-      const contextRole = contextPayload?.data?.actor?.role_code ?? contextPayload?.data?.context?.actor?.role_code ?? null;
-      console.log("B3_FISCAL_PERIOD_DIAGNOSTIC", JSON.stringify({
-        contextRole,
-        contextMethod: contextResponse.request().method(),
-        fiscalPeriodMethod: fiscalPeriodResponse.request().method(),
-        fiscalPeriodStatus: fiscalPeriodResponse.status(),
-        fiscalPeriodBody: fiscalPeriodBody.slice(0, 1000),
-      }));
       assert.equal(contextResponse.status(), 200, `context endpoint returned ${contextResponse.status()}`);
-      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${fiscalPeriodResponse.status()}: ${fiscalPeriodBody.slice(0, 300)}`);
+      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${expectedFiscalPeriodStatus}; method=${fiscalPeriodResponse.request().method()}; body=${fiscalPeriodBody.slice(0, 300)}`);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
       await targetPage.waitForFunction(
         () => document.querySelector('[data-testid="loaded-currency-summary"]')?.textContent?.includes("SAR (10^2)")
@@ -1003,7 +994,7 @@ async function main() {
     await checkerPage.goto(viteOrigin, { waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
     await operatorPage.goto(viteOrigin, { waitUntil: "networkidle" });
-    await signInAndSync(operatorPage, operatorEmail);
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
 
     const topbarEl = makerPage.locator('[data-testid="topbar-context"]');
     const topbarText = await topbarEl.textContent();
@@ -5111,16 +5102,19 @@ async function main() {
     assert.equal(m43FinishedItemRes.status, 201, "M43 finished stock item seed must return 201");
     const m43FinishedItemId = m43FinishedItemRes.json.resource_id;
 
-    const m43PeriodId = randomUUID();
     const m43OpeningJeId = randomUUID();
     const m43DocNo = "M43-OPEN-" + m43Suffix;
     const m43Today = new Date().toISOString().slice(0, 10);
     await asOwner(aeId, async (tx) => {
-      await tx.query(
-        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
-         VALUES ($1,$2,$3,'M43 production test period',$4,'2030-12-31','open')`,
-        [m43PeriodId, aeId, "M43-" + m43Suffix, m43Today]
+      const coveringPeriod = await tx.query(
+        `SELECT id FROM public.fiscal_periods
+          WHERE accounting_entity_id=$1 AND status='open'
+            AND start_date <= $2::date AND end_date >= $2::date
+          ORDER BY start_date DESC LIMIT 1`,
+        [aeId, m43Today]
       );
+      assert.ok(coveringPeriod.rows[0]?.id, "M43 opening journal must use an existing open fiscal period covering today");
+      const m43PeriodId = coveringPeriod.rows[0].id;
       const seq = await tx.query("SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq", [aeId]);
       await tx.query(
         `INSERT INTO public.journal_entries (
@@ -5214,6 +5208,7 @@ async function main() {
     await operatorPage.getByTestId("m43-complete-" + m43OrderNumber).waitFor({ state: "detached" });
     assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0);
     await operatorPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
     await operatorPage.getByTestId("nav-operations").waitFor();
     await clickNavTestId(operatorPage, "nav-operations");
     await operatorPage.getByTestId("operations-tab-production-orders").click();

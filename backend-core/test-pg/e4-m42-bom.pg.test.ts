@@ -1331,6 +1331,17 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       assert.equal(applied.length, 38);
       const world = await seedM42World(db);
+      const m43Scale3Uom = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name, unit_scale)
+         VALUES ($1, $2, $3, 'M43 Scale 3 Unit', 3)`,
+        [m43Scale3Uom, world.aeA, `M43-UOM-${randomUUID().slice(0, 6)}`]
+      );
+      await db.adminExec.query(
+        `UPDATE public.items SET uom_id = $1
+          WHERE accounting_entity_id = $2 AND id = ANY($3::uuid[])`,
+        [m43Scale3Uom, world.aeA, [world.itemA, world.itemB, world.itemC]]
+      );
       const app = createMizanBackendApp({
         tokenVerifier: world.tokenVerifier,
         membershipStore: createPgMembershipStore(db.runner),
@@ -1485,11 +1496,11 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
         );
       };
 
-      const createBom = async (params: { code: string; finished: string; component: string; output: string; required: string; scale: number }): Promise<string> => {
+      const createBom = async (params: { code: string; finished: string; component: string; output: string; required: string; scale: number; lineScale?: number }): Promise<string> => {
         const result = await sendSignedCommand({
           app,method:"POST",aeId:world.aeA,subPath:"/boms",token:owner,
           payload:{bom_code:params.code,finished_item_id:params.finished,output_qty_scaled:params.output,unit_scale:params.scale,
-            lines:[{component_item_id:params.component,line_no:1,required_qty_scaled:params.required,unit_scale:params.scale}]},
+            lines:[{component_item_id:params.component,line_no:1,required_qty_scaled:params.required,unit_scale:params.lineScale??params.scale}]},
         });
         assert.equal(result.status,201,JSON.stringify(result.json));
         return String(bomFrom(result)["id"]);
@@ -1703,7 +1714,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       const splitCost=9223372036854775607n;
       const splitOpening=await seedOpeningJournal(splitCost,"SPLIT");
       await seedStock(splitRaw,[{qty:1n,unitCost:splitCost,totalCost:splitCost,scale:0}],splitOpening,"SPLIT-ROLLBACK");
-      const splitBom=await createBom({code:"M43-BOM-SPLIT-ROLLBACK",finished:fractionalFinished,component:splitRaw,output:"2",required:"1",scale:3});
+      const splitBom=await createBom({code:"M43-BOM-SPLIT-ROLLBACK",finished:fractionalFinished,component:splitRaw,output:"2",required:"1",scale:3,lineScale:0});
       const splitOrder=await createOrder({number:"M43-SPLIT-ROLLBACK",bom:splitBom,qty:"2",scale:3});
       const splitId=String(orderFrom(splitOrder)["id"]);
       assert.equal((await action(operator,splitId,"release","m43-split-release-001")).status,200);
