@@ -1,1 +1,439 @@
-{"schema_version":"1.0","project":"MIZANCOM ERP360","snapshot_type":"EXTERNAL_TRUTH","generated_at_utc":"2026-12-28T20:18:28.802Z","repository":{"name":"gmagencyye-sys/MIZAN_COM-ERP","base_branch":"main","base_sha":"60e568f6db4ecd92292e53d785c3e13a442ee499","execution_branch":"docs/pr25-w0b-tls-key-rotation-closure","execution_base_sha":"60e568f6db4ecd92292e53d785c3e13a442ee499","pull_request":{"number":21,"state":"MERGED","merged":true,"merge_method":"squash","merged_at":"2026-12-27T22:23:25Z","merge_sha":"f969a5527265f79aa7233641056f315503b266ab","pr_code_head":"b02a269ab40485d21bbcf1f951388b8d9d8c3ad8","pr_url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21"},"company_accounting":"NOT_INSPECTED_NOT_TOUCHED"},"baseline":{"migrations":35,"migration_range":"0001..0035","force_rls_tables":151,"canonical_permissions":257,"permission_258":"ABSENT","catalog_implemented_true":50,"catalog_implemented_false":10,"room_v8_sha256":"c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d","accounting_reconciliation":{"AR":"0.00","AP":"0.00","INVENTORY":"0.00","CASH":"0.00","FIXED_ASSETS":"0.00"},"public_tables":154,"room_v8_git_blob_sha":"6439c93eb940c02546814e89c3c41d78bbec1648","pgcrypto":{"installed":true,"schema":"mizan_auth"},"security_definer_functions":{"total":46,"owned_by_neondb_owner":46},"mizan_app":{"rolcanlogin":true,"rolsuper":false,"rolbypassrls":false}},"pr15":{"pr_ci":{"number":437,"id":52035591145,"head_sha":"083b4e56a39588d3e7fbd02523bf24c8643dfc46","conclusion":"success","jobs":"10/10","completed_at":"2026-12-27T01:10:36Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52035591145"},"main_push_ci":{"number":438,"id":52036977054,"event":"push","head_sha":"873c26104ed145db4fc822b6c6d4957d688b8d06","conclusion":"success","jobs":"10/10","started_at":"2026-12-27T01:17:48Z","completed_at":"2026-12-27T01:23:23Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52036977054"},"audit_pass_merged_comment_id":8108589656,"scope":"Backend/PostgreSQL/Web Online-Only/Chromium","accounting_posting_closure":"NONE_CLAIMED","follow_up_open":["work-order type filter","priority filter","cost summary cards with null redaction","Chromium page.reload and UI-freeze proof","Before/After counts proving no journal/inventory/M28 side effects"]},"owner_decisions":{"migration_0031_search_path":"SET search_path = pg_catalog, pg_temp","rationale":"Intentional security hardening; accepted as compatible with sql:audit; do not revert"},"governance":{"ADR_023":"FROZEN","ADR_024":"ACCEPTED","ADR_025":"ACCEPTED","android_M41_parity":"OPEN (E5)","M39_maintenance_parity":"P2 OPEN","M57":"PARTIAL","TD_06":"OPEN","TD_07_CON_14":"OPEN","AUD_09_E5":"OPEN","C01_C09":"NOT_VERIFIED","mandatory_modules":"M01-M60; all remain mandatory V1.0","accounting_cost_variance_semantics":"P2 OPEN — explicit accounting decision pending for inclusion of open and cancelled work orders","android_M42_parity":"OPEN (E5)","M42_P2_OPEN":["Web unit test: bom.read-only role hides create/edit/deactivate controls","Web unit test: BomView error banner on failed save/deactivate"],"M41_P2":"OPEN — accounting semantics for total cost variance including open and cancelled work orders require Owner/accounting decision","M39":"P2 OPEN — Android maintenance log/expense has no Web Online-Only CRUD/API parity","signed_identity_context":"CLOSED for W0-B: PR #23 merged; exact PR-head and main-push CI 10/10; PG16/PG17 W0-B role/RLS tests passed; production source gates fn_assert_signing_key and assertSafeRuntimeRole before HTTP listen; post-rotation Railway health verified.","platform_entitlement_provisioning":"OPEN — dedicated platform administration channel for entitlements and quota provisioning is absent.","m49_storage_reclaim":"OPEN — trusted recovery/reclaim path for used_storage_bytes remains undefined.","railway_database_identity":"NOT_VERIFIED — Railway valuesRedacted=true; Neon mizan_app exists and has rolbypassrls=false.","room_v8":"FROZEN — unchanged; no app/** or Room v8 modification."},"snapshot_causality":{"rule":"Only record evidence that completed before generated_at_utc. This Docs PR's own CI and its later main-push CI are intentionally NOT_RECORDED until they complete.","generated_at_utc":"2026-12-28T20:18:28.802Z","pr23_runs_completed_before_snapshot":true,"pr24_runs_completed_before_snapshot":true,"post_rotation_neon_railway_checks_completed_before_snapshot":true,"docs_pr_ci":"NOT_RECORDED — starts after this documentation commit.","docs_main_push_ci":"NOT_RECORDED — only after a future merge."},"pr17":{"pr_ci":{"number":444,"id":52045840053,"head_sha":"4722e53da945285c7ac8727bb9398562fd004976","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52045840053"},"main_push_ci":{"number":445,"id":52054643466,"event":"push","head_sha":"ab336cceeb874027c069793216af14fa76870cff","conclusion":"success","jobs":"10/10","started_at":"2026-12-27T04:07:10Z","completed_at":"2026-12-27T04:11:37Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52054643466"},"audit_pass_merged_comment_id":8111585400,"scope":"Backend/PostgreSQL/Web Online-Only/Chromium","currency_summary":"BigInt totals grouped by currency_code; totals_by_currency; no cross-currency minor-unit addition","accounting_posting_closure":"NONE_CLAIMED","open_p2":["Total cost variance semantics including open and cancelled work orders require an explicit accounting decision."]},"pr19":{"pr_url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19","code_head":"d390f4f8643497e34d9540554e4a45e0011eb093","commits":7,"changed_files":50,"pr_ci":{"number":451,"id":52139664805,"head_sha":"d390f4f8643497e34d9540554e4a45e0011eb093","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52139664805"},"audit_v2_1":{"pg16":"71/71","pg17":"71/71","backend":"162/162","web":"130/130","migrations":32,"float_types":0,"openapi":"ZERO_DRIFT","chromium":"E4_M42_BOM_BROWSER_E2E=PASS","mutations":{"M1":"NOT_APPLIED — audit-script matcher; not claimed killed","M2":"KILLED","M3":"KILLED","M4":"KILLED","M5":"KILLED"}},"merge_sha":"27cbccdcd3e1e1032203d3983ceb1cb93c444c12","main_push_ci":{"number":452,"id":52147257005,"event":"push","head_sha":"27cbccdcd3e1e1032203d3983ceb1cb93c444c12","conclusion":"success","jobs":"10/10","completed_at":"2026-12-27T17:52:02Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52147257005"},"audit_pass_merged_comment_id":8126703757,"scope":"Backend/PostgreSQL/Web Online-Only/Chromium","accounting_posting_closure":"NONE_CLAIMED","open_items":["Android M42 parity OPEN (E5)","M42 P2: bom.read-only controls visibility test","M42 P2: BomView failed save/deactivate error-banner test","C01-C09 NOT_VERIFIED"]},"pr21":{"code_head":"b02a269ab40485d21bbcf1f951388b8d9d8c3ad8","merge_sha":"f969a5527265f79aa7233641056f315503b266ab","merged_at":"2026-12-27T22:23:25Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21","pr_ci":{"run_number":456,"run_id":52174121574,"head_sha":"b02a269ab40485d21bbcf1f951388b8d9d8c3ad8","conclusion":"success","jobs":"10/10","completed_at":"2026-12-27T21:34:04Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52174121574"},"main_push_ci":{"run_number":457,"run_id":52180686555,"event":"push","head_sha":"f969a5527265f79aa7233641056f315503b266ab","conclusion":"success","jobs":"10/10","started_at":"2026-12-27T22:23:28Z","completed_at":"2026-12-27T22:27:57Z","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52180686555"}},"staging_sync":{"verified_at_utc":"2026-12-28T20:18:28.802Z","neon":{"project":"mizan-erp-staging","branch":"production","branch_id":"br-holy-butterfly-bhr1b4pv","postgres_version":17,"active_signing_keys":1,"old_kid":"w0b-2f0c13a9314fd3c7f87e5d88","old_key_active":false,"old_key_not_after_elapsed":true,"key_rotation_evidence":"Operator-reported atomic revocation; independently queried resulting state without selecting signing_keys.key.","migrations":35,"pgcrypto":{"installed":true,"schema":"mizan_auth"},"force_rls_tables":151,"security_definer_functions":46,"security_definer_owners":"46/46 neondb_owner","mizan_app":{"rolcanlogin":true,"rolsuper":false,"rolbypassrls":false},"backup_branches":[{"name":"backup-pre-w0b-0033-20261228","state":"READY"},{"name":"backup-pre-sync-0021-20261228","state":"READY"}],"dryrun_branch":{"name":"dryrun-w0b-0035-20261228","present":false}},"railway":{"project":"MIZAN ERP Staging","environment":"production","service":"mizan-backend-staging","deployment_id":"0fb9f97c-b35f-4c8f-a736-b14549eeada9","status":"SUCCESS","commit_sha":"60e568f6db4ecd92292e53d785c3e13a442ee499","service_state":"online","replicas":"1/1","pending_work":0,"health":{"path":"/api/v1/health","status":200,"ok":true,"verified":true,"verifier_id":"60edbe30-b801-4490-b4cb-d51712d59bf9","latency_ms":334},"runtime_logs":{"window_start_utc":"2026-12-28T20:07:00Z","checked_through_utc":"2026-12-28T20:16:23Z","error_level_rows":0,"pg_connection_string_warning_rows":0,"unsafe_database_role_rows":0,"db_context_signing_key_mismatch_rows":0}},"startup_gate":{"source":"backend-core/src/http/node-server.ts","checks":["mizan_auth.fn_assert_signing_key","assertSafeRuntimeRole"],"ordering":"Both checks execute before server.listen; successful HTTP health on the post-rotation deployment proves startup passed both checks."}},"open_blockers":["C01-C09 = NOT_VERIFIED; GitHub CI and Railway health do not prove physical/live acceptance gates.","TD-06 = OPEN; Android M57 Cloud-Linked sync remains PARTIAL.","TD-07/CON-14 = OPEN; Room v9 + SQLCipher remains E5.","AUD-09 = OPEN (E5); Android scale/rounding proof remains outstanding.","W0-A platform entitlement provisioning channel remains OPEN.","M49 trusted storage reclaim/recovery path remains OPEN.","All 60 modules M01-M60 remain mandatory V1.0; no deferrals."],"pr23":{"url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/23","state":"MERGED","merged":true,"merge_method":"squash","pr_code_head":"3565c66b9872ba8997d4f565f8e8176018d019ad","merge_sha":"c6e04e99265ceec05930f9e3ab2df9af131c1102","pr_ci":{"run_number":476,"run_id":52350072792,"head_sha":"3565c66b9872ba8997d4f565f8e8176018d019ad","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52350072792"},"main_push_ci":{"run_number":477,"run_id":52352419279,"head_sha":"c6e04e99265ceec05930f9e3ab2df9af131c1102","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52352419279"},"pg16":"73/73 PASS","pg17":"73/73 PASS","audit_pass_merged_comment_id":8159455232,"audit_pass_merged_url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/23#issuecomment-8159455232"},"pr24":{"url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/24","state":"MERGED","merged":true,"merge_method":"squash","pr_code_head":"dc0c6b2670fc05aaf28960c002a56d01e4151b60","merge_sha":"60e568f6db4ecd92292e53d785c3e13a442ee499","pr_ci":{"run_number":491,"run_id":52367873239,"head_sha":"dc0c6b2670fc05aaf28960c002a56d01e4151b60","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52367873239"},"main_push_ci":{"run_number":493,"run_id":52370385000,"head_sha":"60e568f6db4ecd92292e53d785c3e13a442ee499","conclusion":"success","jobs":"10/10","url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52370385000"},"audit_pass_merged_comment_id":8162202018,"audit_pass_merged_url":"https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/24#issuecomment-8162202018","scope":"backend-core/** only; no migrations/workflows/protected assets"}}
+{
+  "schema_version": "1.0",
+  "project": "MIZANCOM ERP360",
+  "snapshot_type": "EXTERNAL_TRUTH",
+  "generated_at_utc": "2026-12-29T20:00:36Z",
+  "repository": {
+    "name": "gmagencyye-sys/MIZAN_COM-ERP",
+    "base_branch": "main",
+    "base_sha": "5162cc23fc589c17ad60e4c44fd4d1a15961f665",
+    "execution_branch": "docs/sync-pr30-truth-and-progress",
+    "execution_base_sha": "5162cc23fc589c17ad60e4c44fd4d1a15961f665",
+    "pull_request": null,
+    "company_accounting": "NOT_INSPECTED_NOT_TOUCHED"
+  },
+  "baseline": {
+    "migrations": 39,
+    "migration_range": "0001..0039",
+    "force_rls_tables": 152,
+    "canonical_permissions": 257,
+    "permission_258": "ABSENT",
+    "catalog_implemented_true": 50,
+    "catalog_implemented_false": 10,
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "accounting_reconciliation": {
+      "AR": "0.00",
+      "AP": "0.00",
+      "INVENTORY": "0.00",
+      "CASH": "0.00",
+      "FIXED_ASSETS": "0.00"
+    },
+    "public_tables": 154,
+    "room_v8_git_blob_sha": "6439c93eb940c02546814e89c3c41d78bbec1648",
+    "pgcrypto": {
+      "installed": true,
+      "schema": "mizan_auth"
+    },
+    "security_definer_functions": {
+      "total": 46,
+      "owned_by_neondb_owner": 46
+    },
+    "mizan_app": {
+      "rolcanlogin": true,
+      "rolsuper": false,
+      "rolbypassrls": false
+    }
+  },
+  "pr15": {
+    "pr_ci": {
+      "number": 437,
+      "id": 52035591145,
+      "head_sha": "083b4e56a39588d3e7fbd02523bf24c8643dfc46",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "completed_at": "2026-12-27T01:10:36Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52035591145"
+    },
+    "main_push_ci": {
+      "number": 438,
+      "id": 52036977054,
+      "event": "push",
+      "head_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "started_at": "2026-12-27T01:17:48Z",
+      "completed_at": "2026-12-27T01:23:23Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52036977054"
+    },
+    "audit_pass_merged_comment_id": 8108589656,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "follow_up_open": [
+      "work-order type filter",
+      "priority filter",
+      "cost summary cards with null redaction",
+      "Chromium page.reload and UI-freeze proof",
+      "Before/After counts proving no journal/inventory/M28 side effects"
+    ]
+  },
+  "owner_decisions": {
+    "migration_0031_search_path": "SET search_path = pg_catalog, pg_temp",
+    "rationale": "Intentional security hardening; accepted as compatible with sql:audit; do not revert"
+  },
+  "governance": {
+    "ADR_023": "FROZEN",
+    "ADR_024": "ACCEPTED",
+    "ADR_025": "ACCEPTED",
+    "android_M41_parity": "OPEN (E5)",
+    "M39_maintenance_parity": "P2 OPEN",
+    "M57": "PARTIAL",
+    "TD_06": "OPEN",
+    "TD_07_CON_14": "OPEN",
+    "AUD_09_E5": "OPEN",
+    "C01_C09": "NOT_VERIFIED",
+    "mandatory_modules": "M01-M60; all remain mandatory V1.0",
+    "accounting_cost_variance_semantics": "P2 OPEN — explicit accounting decision pending for inclusion of open and cancelled work orders",
+    "android_M42_parity": "OPEN (E5)",
+    "M42_P2_OPEN": [
+      "Web unit test: bom.read-only role hides create/edit/deactivate controls",
+      "Web unit test: BomView error banner on failed save/deactivate"
+    ],
+    "M41_P2": "OPEN — accounting semantics for total cost variance including open and cancelled work orders require Owner/accounting decision",
+    "M39": "P2 OPEN — Android maintenance log/expense has no Web Online-Only CRUD/API parity",
+    "signed_identity_context": "CLOSED for W0-B: PR #23 merged; exact PR-head and main-push CI 10/10; PG16/PG17 W0-B role/RLS tests passed; production source gates fn_assert_signing_key and assertSafeRuntimeRole before HTTP listen; post-rotation Railway health verified.",
+    "platform_entitlement_provisioning": "OPEN — dedicated platform administration channel for entitlements and quota provisioning is absent.",
+    "m49_storage_reclaim": "OPEN — trusted recovery/reclaim path for used_storage_bytes remains undefined.",
+    "railway_database_identity": "NOT_VERIFIED — Railway valuesRedacted=true; Neon mizan_app exists and has rolbypassrls=false.",
+    "room_v8": "FROZEN — unchanged; no app/** or Room v8 modification.",
+    "android_M43_parity": "GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE",
+    "android_M44_parity": "GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE",
+    "android_M46_parity": "GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE",
+    "M43_web_pg": "CLOSED for PR #29 only; exact PR-head and main-push CI 10/10; Android parity remains GAP",
+    "M44_M46_web_pg": "CLOSED for PR #30 only; exact PR-head and main-push CI 10/10; Android parity remains GAP"
+  },
+  "snapshot_causality": {
+    "rule": "Only record evidence completed before generated_at_utc. PR #29 and PR #30 exact-head and main-push CI runs below completed before this snapshot. This Docs Sync PR's CI and its later main-push CI are NOT_RECORDED until they complete.",
+    "generated_at_utc": "2026-12-29T20:00:36Z",
+    "pr23_runs_completed_before_snapshot": true,
+    "pr24_runs_completed_before_snapshot": true,
+    "post_rotation_neon_railway_checks_completed_before_snapshot": true,
+    "docs_pr_ci": "NOT_RECORDED — starts after this documentation commit.",
+    "docs_main_push_ci": "NOT_RECORDED — only after a future merge.",
+    "pr29_runs_completed_before_snapshot": true,
+    "pr30_runs_completed_before_snapshot": true
+  },
+  "pr17": {
+    "pr_ci": {
+      "number": 444,
+      "id": 52045840053,
+      "head_sha": "4722e53da945285c7ac8727bb9398562fd004976",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52045840053"
+    },
+    "main_push_ci": {
+      "number": 445,
+      "id": 52054643466,
+      "event": "push",
+      "head_sha": "ab336cceeb874027c069793216af14fa76870cff",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "started_at": "2026-12-27T04:07:10Z",
+      "completed_at": "2026-12-27T04:11:37Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52054643466"
+    },
+    "audit_pass_merged_comment_id": 8111585400,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "currency_summary": "BigInt totals grouped by currency_code; totals_by_currency; no cross-currency minor-unit addition",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "open_p2": [
+      "Total cost variance semantics including open and cancelled work orders require an explicit accounting decision."
+    ]
+  },
+  "pr19": {
+    "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19",
+    "code_head": "d390f4f8643497e34d9540554e4a45e0011eb093",
+    "commits": 7,
+    "changed_files": 50,
+    "pr_ci": {
+      "number": 451,
+      "id": 52139664805,
+      "head_sha": "d390f4f8643497e34d9540554e4a45e0011eb093",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52139664805"
+    },
+    "audit_v2_1": {
+      "pg16": "71/71",
+      "pg17": "71/71",
+      "backend": "162/162",
+      "web": "130/130",
+      "migrations": 32,
+      "float_types": 0,
+      "openapi": "ZERO_DRIFT",
+      "chromium": "E4_M42_BOM_BROWSER_E2E=PASS",
+      "mutations": {
+        "M1": "NOT_APPLIED — audit-script matcher; not claimed killed",
+        "M2": "KILLED",
+        "M3": "KILLED",
+        "M4": "KILLED",
+        "M5": "KILLED"
+      }
+    },
+    "merge_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+    "main_push_ci": {
+      "number": 452,
+      "id": 52147257005,
+      "event": "push",
+      "head_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "completed_at": "2026-12-27T17:52:02Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52147257005"
+    },
+    "audit_pass_merged_comment_id": 8126703757,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "open_items": [
+      "Android M42 parity OPEN (E5)",
+      "M42 P2: bom.read-only controls visibility test",
+      "M42 P2: BomView failed save/deactivate error-banner test",
+      "C01-C09 NOT_VERIFIED"
+    ]
+  },
+  "pr21": {
+    "code_head": "b02a269ab40485d21bbcf1f951388b8d9d8c3ad8",
+    "merge_sha": "f969a5527265f79aa7233641056f315503b266ab",
+    "merged_at": "2026-12-27T22:23:25Z",
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21",
+    "pr_ci": {
+      "run_number": 456,
+      "run_id": 52174121574,
+      "head_sha": "b02a269ab40485d21bbcf1f951388b8d9d8c3ad8",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "completed_at": "2026-12-27T21:34:04Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52174121574"
+    },
+    "main_push_ci": {
+      "run_number": 457,
+      "run_id": 52180686555,
+      "event": "push",
+      "head_sha": "f969a5527265f79aa7233641056f315503b266ab",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "started_at": "2026-12-27T22:23:28Z",
+      "completed_at": "2026-12-27T22:27:57Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52180686555"
+    }
+  },
+  "staging_sync": {
+    "verified_at_utc": "2026-12-28T20:18:28.802Z",
+    "neon": {
+      "project": "mizan-erp-staging",
+      "branch": "production",
+      "branch_id": "br-holy-butterfly-bhr1b4pv",
+      "postgres_version": 17,
+      "active_signing_keys": 1,
+      "old_kid": "w0b-2f0c13a9314fd3c7f87e5d88",
+      "old_key_active": false,
+      "old_key_not_after_elapsed": true,
+      "key_rotation_evidence": "Operator-reported atomic revocation; independently queried resulting state without selecting signing_keys.key.",
+      "migrations": 35,
+      "pgcrypto": {
+        "installed": true,
+        "schema": "mizan_auth"
+      },
+      "force_rls_tables": 151,
+      "security_definer_functions": 46,
+      "security_definer_owners": "46/46 neondb_owner",
+      "mizan_app": {
+        "rolcanlogin": true,
+        "rolsuper": false,
+        "rolbypassrls": false
+      },
+      "backup_branches": [
+        {
+          "name": "backup-pre-w0b-0033-20261228",
+          "state": "READY"
+        },
+        {
+          "name": "backup-pre-sync-0021-20261228",
+          "state": "READY"
+        }
+      ],
+      "dryrun_branch": {
+        "name": "dryrun-w0b-0035-20261228",
+        "present": false
+      }
+    },
+    "railway": {
+      "project": "MIZAN ERP Staging",
+      "environment": "production",
+      "service": "mizan-backend-staging",
+      "deployment_id": "0fb9f97c-b35f-4c8f-a736-b14549eeada9",
+      "status": "SUCCESS",
+      "commit_sha": "60e568f6db4ecd92292e53d785c3e13a442ee499",
+      "service_state": "online",
+      "replicas": "1/1",
+      "pending_work": 0,
+      "health": {
+        "path": "/api/v1/health",
+        "status": 200,
+        "ok": true,
+        "verified": true,
+        "verifier_id": "60edbe30-b801-4490-b4cb-d51712d59bf9",
+        "latency_ms": 334
+      },
+      "runtime_logs": {
+        "window_start_utc": "2026-12-28T20:07:00Z",
+        "checked_through_utc": "2026-12-28T20:16:23Z",
+        "error_level_rows": 0,
+        "pg_connection_string_warning_rows": 0,
+        "unsafe_database_role_rows": 0,
+        "db_context_signing_key_mismatch_rows": 0
+      }
+    },
+    "startup_gate": {
+      "source": "backend-core/src/http/node-server.ts",
+      "checks": [
+        "mizan_auth.fn_assert_signing_key",
+        "assertSafeRuntimeRole"
+      ],
+      "ordering": "Both checks execute before server.listen; successful HTTP health on the post-rotation deployment proves startup passed both checks."
+    }
+  },
+  "open_blockers": [
+    "C01-C09 = NOT_VERIFIED; GitHub CI and Railway health do not prove physical/live acceptance gates.",
+    "TD-06 = OPEN; Android M57 Cloud-Linked sync remains PARTIAL.",
+    "TD-07/CON-14 = OPEN; Room v9 + SQLCipher remains E5.",
+    "AUD-09 = OPEN (E5); Android scale/rounding proof remains outstanding.",
+    "W0-A platform entitlement provisioning channel remains OPEN.",
+    "M49 trusted storage reclaim/recovery path remains OPEN.",
+    "All 60 modules M01-M60 remain mandatory V1.0; no deferrals."
+  ],
+  "pr23": {
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/23",
+    "state": "MERGED",
+    "merged": true,
+    "merge_method": "squash",
+    "pr_code_head": "3565c66b9872ba8997d4f565f8e8176018d019ad",
+    "merge_sha": "c6e04e99265ceec05930f9e3ab2df9af131c1102",
+    "pr_ci": {
+      "run_number": 476,
+      "run_id": 52350072792,
+      "head_sha": "3565c66b9872ba8997d4f565f8e8176018d019ad",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52350072792"
+    },
+    "main_push_ci": {
+      "run_number": 477,
+      "run_id": 52352419279,
+      "head_sha": "c6e04e99265ceec05930f9e3ab2df9af131c1102",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52352419279"
+    },
+    "pg16": "73/73 PASS",
+    "pg17": "73/73 PASS",
+    "audit_pass_merged_comment_id": 8159455232,
+    "audit_pass_merged_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/23#issuecomment-8159455232"
+  },
+  "pr24": {
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/24",
+    "state": "MERGED",
+    "merged": true,
+    "merge_method": "squash",
+    "pr_code_head": "dc0c6b2670fc05aaf28960c002a56d01e4151b60",
+    "merge_sha": "60e568f6db4ecd92292e53d785c3e13a442ee499",
+    "pr_ci": {
+      "run_number": 491,
+      "run_id": 52367873239,
+      "head_sha": "dc0c6b2670fc05aaf28960c002a56d01e4151b60",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52367873239"
+    },
+    "main_push_ci": {
+      "run_number": 493,
+      "run_id": 52370385000,
+      "head_sha": "60e568f6db4ecd92292e53d785c3e13a442ee499",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52370385000"
+    },
+    "audit_pass_merged_comment_id": 8162202018,
+    "audit_pass_merged_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/24#issuecomment-8162202018",
+    "scope": "backend-core/** only; no migrations/workflows/protected assets"
+  },
+  "pr29": {
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/29",
+    "state": "MERGED",
+    "merged": true,
+    "merge_method": "squash",
+    "pr_code_head": "b6733fea97618c1b669ac11ed1060837f3517aa2",
+    "merge_sha": "dd33d5aefd50895afb7dafa571df466a63c2ace1",
+    "merged_at": "2026-12-29T14:17:40Z",
+    "pr_ci": {
+      "run_number": 699,
+      "run_id": 52469771921,
+      "head_sha": "b6733fea97618c1b669ac11ed1060837f3517aa2",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52469771921"
+    },
+    "main_push_ci": {
+      "run_number": 700,
+      "run_id": 52539501523,
+      "event": "push",
+      "head_sha": "dd33d5aefd50895afb7dafa571df466a63c2ace1",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52539501523"
+    },
+    "scope": "M43 Web Online-Only + REST/PostgreSQL; Android parity remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE",
+    "residual_p3": [
+      "FIFO finished-cost split fallback may produce a zero unit-cost layer; carry as accounting-cost integrity priority.",
+      "Migration 0038 journal_entry_id FK is not tenant-composite; DO preflight reads under FORCE RLS.",
+      "Production-order quantity UX displays/accepts raw scaled quantities.",
+      "signInAndSync E2E assertion may include up to 300 response-body characters."
+    ]
+  },
+  "pr30": {
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/30",
+    "state": "MERGED",
+    "merged": true,
+    "merge_method": "squash",
+    "pr_code_head": "4966e2412e5fc0c290e4a56233c15ee48137f792",
+    "merge_sha": "5162cc23fc589c17ad60e4c44fd4d1a15961f665",
+    "merged_at": "2026-12-29T19:54:46Z",
+    "pr_ci": {
+      "run_number": 711,
+      "run_id": 52599731162,
+      "head_sha": "4966e2412e5fc0c290e4a56233c15ee48137f792",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52599731162"
+    },
+    "main_push_ci": {
+      "run_number": 706,
+      "run_id": 52601253574,
+      "event": "push",
+      "head_sha": "5162cc23fc589c17ad60e4c44fd4d1a15961f665",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52601253574"
+    },
+    "audit_pass_merged_comment_id": 8198173613,
+    "scope": "M44 Resource Bookings + M46 CRM; Web Online-Only/REST/PostgreSQL only; no accounting posting; draft invoice and CRM close effect 0.00",
+    "open_p3": [
+      "P3-02: direct regression coverage for legacy bookings with incomplete price snapshot on time-only vs status/party-only update.",
+      "P3-03: render actual booking workspace under no booking.update and assert Update/Confirm controls absent.",
+      "P3-06: preserve finalized-booking SQL immutability attack evidence."
+    ],
+    "android_parity": "GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE",
+    "C01_C09": "NOT_VERIFIED",
+    "review_gate": "Owner explicitly overrode pending Claude exact-head review; merge is not represented as Claude approval."
+  }
+}

@@ -69,3 +69,11 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 - M44 Web Online-Only now includes resource management, booking lifecycle, price/tax snapshots and one-time draft invoice presentation. M46 Web includes lead update/conversion and opportunity update/close.
 - These are Web implementation facts only. PG16/17, exact-head Chromium and complete vertical closure remain pending CI evidence.
 - Android remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE for both M44 and M46. No parity match, waiver or deferral is claimed.
+
+
+## 2026-12-29 — PR #29 and PR #30 Web evidence updated; Android freeze unchanged
+
+- M43 (PR #29): Web/REST/PostgreSQL merged; exact PR Run `52469771921` and main-push Run `52539501523` each passed 10/10. Android Cloud remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+- M44 (PR #30): Web/REST/PostgreSQL merged; exact PR Run `52599731162` and main-push Run `52601253574` each passed 10/10 on the exact respective heads. Android Cloud remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+- M46 (PR #30): Web/REST/PostgreSQL merged; the same exact PR and main-push runs passed 10/10. Android Cloud remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+- These CI results do not establish cross-platform parity. No Android app/** or Room v8 change, E5 unlock, waiver, or deferral is claimed. C01–C09 remain `NOT_VERIFIED`.
