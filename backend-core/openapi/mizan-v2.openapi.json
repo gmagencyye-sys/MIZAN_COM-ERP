@@ -29088,13 +29088,13 @@
         }
       }
     },
-    "/entities/{ae_id}/bookings/{booking_id}/draft-invoice": {
+    "/bookings/{booking_id}/draft-invoice": {
       "post": {
         "operationId": "createBookingDraftInvoice",
         "summary": "Create and link a one-time draft sales invoice for a completed booking (M44)",
         "parameters": [
           {
-            "name": "ae_id",
+            "name": "booking_id",
             "in": "path",
             "required": true,
             "schema": {
@@ -29103,8 +29103,8 @@
             }
           },
           {
-            "name": "booking_id",
-            "in": "path",
+            "name": "ae_id",
+            "in": "query",
             "required": true,
             "schema": {
               "type": "string",
@@ -29151,38 +29151,25 @@
             "description": "Draft invoice created and linked to completed booking"
           },
           "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+            "description": "UNAUTHENTICATED"
           },
           "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+            "description": "FORBIDDEN"
           },
           "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+            "description": "NOT_FOUND_OR_FORBIDDEN"
           },
           "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+            "description": "CONFLICT"
           },
           "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
+            "description": "VALIDATION_FAILED"
           },
           "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
+            "description": "INTERNAL"
           },
           "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+            "description": "DEPENDENCY_UNAVAILABLE"
           }
         }
       }

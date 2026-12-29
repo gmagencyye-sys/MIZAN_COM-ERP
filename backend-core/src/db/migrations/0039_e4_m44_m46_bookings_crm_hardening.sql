@@ -109,7 +109,7 @@ ALTER TABLE public.bookings
       date_trunc('minute', starts_at_utc) = starts_at_utc
       AND date_trunc('minute', ends_at_utc) = ends_at_utc
       AND ends_at_utc > starts_at_utc
-    ),
+    ) NOT VALID,
   ADD CONSTRAINT chk_bookings_price_snapshot
     CHECK (
       (price_rate_minor IS NULL OR price_rate_minor >= 0)

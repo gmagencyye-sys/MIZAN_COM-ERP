@@ -523,12 +523,17 @@ export function registerE4Routes(deps: {
     const out=await e4.updateBooking({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
     return c.json(out.body,out.statusCode);
   });
-  app.post("/api/v1/entities/:aeId/bookings/:bookingId/draft-invoice",async(c)=>{
-    const meta=buildMeta(c);const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
-    const {aeId,ctx,e4}=await authAndPerm(c,"booking.read");
+  app.post("/api/v1/bookings/:bookingId/draft-invoice",async(c)=>{
+    const meta=buildMeta(c);
+    const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
+    const aeId=assertUuidParam(c.req.query("ae_id")??"","ae_id");
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"booking.read");
     assertPermission(ctx.actor.role_code,"sales_invoice.create");
+    const e4=requireE4Port(persistence);
     if(!e4.createBookingDraftInvoice)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","Atomic booking draft-invoice persistence is not configured.");
-    const cmd=await parseE4Command({c,schema:CreateBookingDraftInvoicePayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/bookings/${bookingId}/draft-invoice`,aeId,label:"create booking draft invoice",requireIdempotencyKeyHeader});
+    const path=`/api/v1/bookings/${bookingId}/draft-invoice?ae_id=${encodeURIComponent(aeId)}`;
+    const cmd=await parseE4Command({c,schema:CreateBookingDraftInvoicePayloadSchema,method:"POST",path,aeId,label:"create booking draft invoice",requireIdempotencyKeyHeader});
     const out=await e4.createBookingDraftInvoice({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
     return c.json(out.body,out.statusCode);
   });

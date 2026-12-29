@@ -3784,7 +3784,7 @@ export class MizanWebApiClient {
       { accountingEntityId: aeId, payload: reason ? { reason } : {}, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
   }
   createBookingDraftInvoice(aeId: string, bookingId: string, payload: { readonly due_date: string; readonly notes?: string }, idempotencyKey?: string) {
-    return this.requestJson<Record<string, unknown>>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/bookings/${encodeURIComponent(bookingId)}/draft-invoice`,
+    return this.requestJson<Record<string, unknown>>("POST", `/api/v1/bookings/${encodeURIComponent(bookingId)}/draft-invoice?ae_id=${encodeURIComponent(aeId)}`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
 
