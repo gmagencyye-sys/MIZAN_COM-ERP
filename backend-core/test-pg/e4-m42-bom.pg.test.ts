@@ -1522,10 +1522,11 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       assert.equal((await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,200);
       assert.equal((await createOrder({number:"M43-PO-CHANGED",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,409);
 
-      const rawBefore=await db.adminExec.query<{qty:string}>(`SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
+      const rawBefore=await db.adminExec.query<{qty:string;reserved:string}>(`SELECT on_hand_qty_scaled::text AS qty,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
       assert.equal((await action(operator,orderId,"release","m43-release-integer-001")).status,200);
-      const rawAfter=await db.adminExec.query<{qty:string}>(`SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
-      assert.equal(rawAfter.rows[0]?.qty,rawBefore.rows[0]?.qty,"release must not reserve or consume stock");
+      const rawAfter=await db.adminExec.query<{qty:string;reserved:string}>(`SELECT on_hand_qty_scaled::text AS qty,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
+      assert.equal(rawAfter.rows[0]?.qty,rawBefore.rows[0]?.qty,"release must not consume stock");
+      assert.equal(rawAfter.rows[0]?.reserved,"0","release must not reserve stock");
 
       const completed=await action(operator,orderId,"complete","m43-complete-integer-001");
       assert.equal(completed.status,200,JSON.stringify(completed.json));
