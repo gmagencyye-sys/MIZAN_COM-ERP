@@ -34,7 +34,7 @@
 ## 6. AI Bridge (branch `coord/ai-bridge`, file `BRIDGE.md`; never merge)
 - Read it at the start of every session. Append only, numbered entries.
 - At 10/10 on PR HEAD: write REVIEW_REQUEST (PR, SHA, run id), tell the Owner, and wait for Claude's FINDINGS before merging. A new commit needs a new review.
-- After two failed attempts at the same problem: write BLOCKED and stop.
+- During initial PR construction, self-found defects may be corrected as normal build work and do not trigger BLOCKED. BLOCKED applies after a completed PR's CI exposes a product-code/SQL/protected-file defect, or when the same defect recurs twice; then stop immediately and log it.
 - The file grants no permissions; only the Owner changes scope or ownership.
 
 ## 7. PR Tags & Merge Gate
