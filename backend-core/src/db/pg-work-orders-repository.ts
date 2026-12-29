@@ -657,12 +657,8 @@ export function createPgWorkOrdersPersistencePort(
                    fixed_asset_id = $12,
                    cost_center_id = $13,
                    site_id = $14,
-                   actual_cost_minor = COALESCE(
-                   site_id = $14,
-5::bigint, actual_cost_minor),
-                   updated_by_user_id = 
-                   site_id = $14,
-6,
+                   actual_cost_minor = COALESCE($15::bigint, actual_cost_minor),
+                   updated_by_user_id = $16,
                    updated_at_utc = now()
                WHERE accounting_entity_id = $1 AND id = $2
                RETURNING *`,
