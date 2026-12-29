@@ -318,7 +318,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
       assert.equal(upRes[12]!.newlyApplied, true);
 
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 38);
+      assert.equal(idempRes.length, 39);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
     } finally {
       rmSync(tempPre0013Dir, { recursive: true, force: true });
@@ -332,7 +332,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 38);
+      assert.equal(migs.length, 39);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({
@@ -1196,7 +1196,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("race");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 38);
+      assert.equal(migs.length, 39);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({
