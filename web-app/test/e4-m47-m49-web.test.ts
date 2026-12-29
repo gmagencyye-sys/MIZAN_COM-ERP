@@ -29,7 +29,7 @@ test("M47/M49 Web renders bilingual online-only surfaces with light/dark design 
     locale: "en", isOnline: true, tenantContext: tenant, entityContext: entity(ownerPermissions), apiClient: api,
   }));
   assert.match(en, /data-testid="m47-m49-workspace"/);
-  assert.match(en, /Sites, Branches & Attachments/);
+  assert.match(en, /Sites, Branches &amp; Attachments/);
   assert.match(en, /data-testid="m47-sites-panel"/);
   assert.match(en, /data-testid="m49-attachments-panel"/);
   assert.match(en, /data-testid="m47-create-site"/);
