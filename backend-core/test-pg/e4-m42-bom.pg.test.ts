@@ -1421,32 +1421,31 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
         if (minor === 0n) return null;
         const journalId = randomUUID();
         const docNo = `M43-OPEN-${suffix}`;
-        const sequence = await withTenantAppTransaction(db.runner,world.aeA,async(tx)=>{
+        return withTenantAppTransaction(db.runner,world.aeA,async(tx)=>{
           const allocated=await tx.query<{seq:string}>(
             `SELECT public.fn_allocate_document_sequence($1::uuid,'GLOBAL'::text,'JE_ENTRY_NUM'::text)::text AS seq`,
             [world.aeA]
           );
-          return allocated.rows[0]!.seq;
+          await tx.query(
+            `INSERT INTO public.journal_entries (
+               id,accounting_entity_id,site_id,document_number,entry_number,fiscal_period_id,
+               entry_date,description,idempotency_key,request_hash,entity_name_snapshot,
+               created_by_user_id,created_by_name,created_by_role,updated_by_user_id,updated_by_name
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,'M43 opening inventory',$8,repeat('a',64),'M42 Entity A',
+                       $9,'M42 Owner A','owner',$9,'M42 Owner A')`,
+            [journalId,world.aeA,site.rows[0]!.id,docNo,allocated.rows[0]!.seq,periodId,today,`m43-open-${suffix}`,world.ownerId]
+          );
+          await tx.query(
+            `INSERT INTO public.postings (
+               accounting_entity_id,journal_entry_id,line_no,account_id,currency_code,
+               amount_minor,exchange_rate,base_amount_minor,memo
+             ) VALUES
+               ($1,$2,1,$3,'SAR',$5::bigint,1.000000,$5::bigint,'M43 opening inventory'),
+               ($1,$2,2,$4,'SAR',-$5::bigint,1.000000,-$5::bigint,'M43 opening offset')`,
+            [world.aeA,journalId,inventoryMap.rows[0]!.account_id,offsetAccount.rows[0]!.id,minor.toString()]
+          );
+          return journalId;
         });
-        await db.adminExec.query(
-          `INSERT INTO public.journal_entries (
-             id,accounting_entity_id,site_id,document_number,entry_number,fiscal_period_id,
-             entry_date,description,idempotency_key,request_hash,entity_name_snapshot,
-             created_by_user_id,created_by_name,created_by_role,updated_by_user_id,updated_by_name
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,'M43 opening inventory',$8,repeat('a',64),'M42 Entity A',
-                     $9,'M42 Owner A','owner',$9,'M42 Owner A')`,
-          [journalId,world.aeA,site.rows[0]!.id,docNo,sequence,periodId,today,`m43-open-${suffix}`,world.ownerId]
-        );
-        await db.adminExec.query(
-          `INSERT INTO public.postings (
-             accounting_entity_id,journal_entry_id,line_no,account_id,currency_code,
-             amount_minor,exchange_rate,base_amount_minor,memo
-           ) VALUES
-             ($1,$2,1,$3,'SAR',$5::bigint,1.000000,$5::bigint,'M43 opening inventory'),
-             ($1,$2,2,$4,'SAR',-$5::bigint,1.000000,-$5::bigint,'M43 opening offset')`,
-          [world.aeA,journalId,inventoryMap.rows[0]!.account_id,offsetAccount.rows[0]!.id,minor.toString()]
-        );
-        return journalId;
       };
 
       const seedStock = async (
