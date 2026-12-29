@@ -24,6 +24,8 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const canManageResources = tenantContext.actorPermissions.includes("booking_resource.create")
     && tenantContext.actorPermissions.includes("booking_resource.update");
+  const canCreateBooking = tenantContext.actorPermissions.includes("booking.create");
+  const canCancelBooking = tenantContext.actorPermissions.includes("booking.cancel");
   const [resources, setResources] = useState<readonly M44BookingResource[]>([]);
   const [bookings, setBookings] = useState<readonly M44Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +46,8 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
   const [dueDates, setDueDates] = useState<Record<string, string>>({});
   const [editStarts, setEditStarts] = useState<Record<string, string>>({});
   const [editEnds, setEditEnds] = useState<Record<string, string>>({});
+  const [editResources, setEditResources] = useState<Record<string, string>>({});
+  const [resourceEdits, setResourceEdits] = useState<Record<string, { name: string; slot_rate_minor: string; slot_minutes: string }>>({});
 
   const activeResources = useMemo(() => resources.filter((r) => r.is_active), [resources]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
@@ -64,6 +68,8 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
       if (!bookingResourceId && r.data.items[0]) setBookingResourceId(r.data.items.find((x) => x.is_active)?.id ?? "");
       setEditStarts(Object.fromEntries(b.data.items.map((x) => [x.id, utcInput(x.starts_at_utc)])));
       setEditEnds(Object.fromEntries(b.data.items.map((x) => [x.id, utcInput(x.ends_at_utc)])));
+      setEditResources(Object.fromEntries(b.data.items.map((x) => [x.id, x.booking_resource_id])));
+      setResourceEdits(Object.fromEntries(r.data.items.map((x) => [x.id, { name: x.name, slot_rate_minor: x.slot_rate_minor, slot_minutes: String(x.slot_minutes) }])));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load bookings.");
     } finally { setLoading(false); }
@@ -114,7 +120,9 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
 
   const money = (value: string | null, currency: string | null) => {
     if (value === null) return "—";
-    try { return `${(BigInt(value) / 100n).toString()}.${(BigInt(value) % 100n).toString().padStart(2, "0")} ${currency ?? ""}`; }
+    const scale = currency ? entityContext?.currencies?.find((x) => x.code === currency)?.minor_unit_scale ?? (currency === baseCurrency ? entityContext?.base_currency?.minor_unit_scale ?? null : null) : null;
+    if (scale === null || !Number.isInteger(scale) || scale < 0) return `${value} ${currency ?? ""} (minor)`;
+    try { const factor = 10n ** BigInt(scale); const n = BigInt(value); return `${(n / factor).toString()}${scale ? `.${(n % factor).toString().padStart(scale, "0")}` : ""} ${currency ?? ""}`; }
     catch { return `${value} ${currency ?? ""}`; }
   };
 
@@ -146,14 +154,21 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
           <button type="submit" disabled={!isOnline || busyId !== null || !resourceCurrency} className="min-h-[42px] rounded-md bg-[#881C2D] px-4 text-sm font-semibold text-white disabled:opacity-50">{isAr ? "إضافة المورد" : "Add Resource"}</button>
           <div className="grid gap-2 sm:grid-cols-2">
             {resources.map((r) => <div key={r.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
-              <span>{r.resource_code} — {r.name} · {r.slot_minutes}m · {r.slot_rate_minor} {r.currency_code}</span>
-              {r.is_active && <button type="button" disabled={busyId!==null || !isOnline} onClick={() => void mutate(r.id, () => apiClient.deactivateBookingResource(aeId,r.id))} className="text-red-700 underline">{isAr ? "تعطيل" : "Deactivate"}</button>}
+              <div className="grid flex-1 gap-2 sm:grid-cols-3">
+                <input aria-label="Resource name" value={(resourceEdits[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}).name} onChange={(e)=>setResourceEdits((old)=>({...old,[r.id]:{...(old[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}),name:e.target.value}}))} className="min-h-[34px] rounded border bg-transparent px-2" />
+                <input aria-label="Resource slot rate minor" inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={(resourceEdits[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}).slot_rate_minor} onChange={(e)=>setResourceEdits((old)=>({...old,[r.id]:{...(old[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}),slot_rate_minor:e.target.value}}))} className="min-h-[34px] rounded border bg-transparent px-2" />
+                <input aria-label="Resource slot minutes" type="number" min="1" max="1440" value={(resourceEdits[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}).slot_minutes} onChange={(e)=>setResourceEdits((old)=>({...old,[r.id]:{...(old[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}),slot_minutes:e.target.value}}))} className="min-h-[34px] rounded border bg-transparent px-2" />
+              </div>
+              {r.is_active && <div className="flex gap-2">
+                <button type="button" disabled={busyId!==null || !isOnline} onClick={() => { const edit=resourceEdits[r.id]??{name:r.name,slot_rate_minor:r.slot_rate_minor,slot_minutes:String(r.slot_minutes)}; void mutate(r.id,()=>apiClient.updateBookingResource(aeId,r.id,{name:edit.name.trim(),slot_rate_minor:edit.slot_rate_minor,slot_minutes:Number(edit.slot_minutes)})); }} className="underline">{isAr ? "حفظ" : "Save"}</button>
+                <button type="button" disabled={busyId!==null || !isOnline} onClick={() => void mutate(r.id, () => apiClient.deactivateBookingResource(aeId,r.id))} className="text-red-700 underline">{isAr ? "تعطيل" : "Deactivate"}</button>
+              </div>}
             </div>)}
           </div>
         </form>
       )}
 
-      <form onSubmit={(e) => void createBooking(e)} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-800" data-testid="m44-create-booking-form">
+      {canCreateBooking && <form onSubmit={(e) => void createBooking(e)} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-800" data-testid="m44-create-booking-form">
         <h2 className="font-semibold">{isAr ? "إنشاء حجز" : "Create Booking"}</h2>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="grid gap-1 text-sm"><span>{isAr ? "المورد" : "Resource"}</span><select required value={bookingResourceId} onChange={(e) => setBookingResourceId(e.target.value)} className="min-h-[40px] rounded border bg-transparent px-2"><option value="">{isAr ? "اختر مورداً" : "Select resource"}</option>{activeResources.map((r) => <option key={r.id} value={r.id}>{r.resource_code} — {r.name}</option>)}</select></label>
@@ -162,7 +177,7 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
           <label className="grid gap-1 text-sm"><span>{isAr ? "النهاية (UTC)" : "End (UTC)"}</span><input type="datetime-local" required value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className="min-h-[40px] rounded border bg-transparent px-2" /></label>
         </div>
         <button type="submit" disabled={!isOnline || busyId!==null || !bookingResourceId || !startsAt || !endsAt} className="min-h-[42px] rounded-md bg-[#881C2D] px-4 text-sm font-semibold text-white disabled:opacity-50">{isAr ? "حفظ الحجز" : "Save Booking"}</button>
-      </form>
+      </form>}
 
       <section className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between border-b p-3 dark:border-slate-800"><h2 className="font-semibold">{isAr ? "الحجوزات" : "Bookings"}</h2><span className="text-xs text-slate-500">{bookings.length}</span></div>
@@ -176,7 +191,14 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
               const customer=b.party_link_id?customerById.get(b.party_link_id):undefined;
               return <tr key={b.id} data-testid="m44-booking-row">
                 <td className="p-2">{resource?.name ?? b.booking_resource_id.slice(0,8)}</td>
-                <td className="p-2 font-mono text-xs">{b.starts_at_utc} – {b.ends_at_utc}</td>
+                <td className="p-2"><div className="grid gap-1">
+                  <input aria-label="Booking start UTC" type="datetime-local" value={editStarts[b.id]??utcInput(b.starts_at_utc)} onChange={(e)=>setEditStarts((old)=>({...old,[b.id]:e.target.value}))} disabled={["completed","cancelled"].includes(b.status)} className="min-h-[30px] rounded border bg-transparent px-1 text-xs" />
+                  <input aria-label="Booking end UTC" type="datetime-local" value={editEnds[b.id]??utcInput(b.ends_at_utc)} onChange={(e)=>setEditEnds((old)=>({...old,[b.id]:e.target.value}))} disabled={["completed","cancelled"].includes(b.status)} className="min-h-[30px] rounded border bg-transparent px-1 text-xs" />
+                  {!["completed","cancelled"].includes(b.status) && <div className="flex gap-2">
+                    <select aria-label="Booking resource" value={editResources[b.id]??b.booking_resource_id} onChange={(e)=>setEditResources((old)=>({...old,[b.id]:e.target.value}))} className="min-h-[30px] rounded border bg-transparent px-1 text-xs">{activeResources.map((r)=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+                    <button type="button" disabled={busyId!==null||!isOnline||!editStarts[b.id]||!editEnds[b.id]} onClick={()=>void mutate(b.id,()=>apiClient.updateBooking(aeId,b.id,{starts_at_utc:fromUtcInput(editStarts[b.id]??utcInput(b.starts_at_utc)),ends_at_utc:fromUtcInput(editEnds[b.id]??utcInput(b.ends_at_utc)),booking_resource_id:editResources[b.id]??b.booking_resource_id},b.version))} className="underline">{isAr?"تعديل":"Update"}</button>
+                  </div>}
+                </div></td>
                 <td className="p-2">{customer?.display_name ?? "—"}</td>
                 <td className="p-2">{label(b.status)}</td>
                 <td className="p-2 text-end font-mono">{money(b.total_minor,b.price_currency_code)}</td>
@@ -184,7 +206,7 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
                   {b.status==="tentative" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.updateBooking(aeId,b.id,{status:"confirmed"},b.version))} className="underline">{isAr?"تأكيد":"Confirm"}</button>}
                   {b.status==="confirmed" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"check-in",b.version))} className="underline">{isAr?"تسجيل الدخول":"Check in"}</button>}
                   {b.status==="checked_in" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"check-out",b.version))} className="underline">{isAr?"تسجيل الخروج":"Check out"}</button>}
-                  {["tentative","confirmed","checked_in"].includes(b.status) && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"cancel",b.version,isAr?"إلغاء من الواجهة":"Cancelled from workspace"))} className="text-red-700 underline">{isAr?"إلغاء":"Cancel"}</button>}
+                  {canCancelBooking && ["tentative","confirmed","checked_in"].includes(b.status) && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"cancel",b.version,isAr?"إلغاء من الواجهة":"Cancelled from workspace"))} className="text-red-700 underline">{isAr?"إلغاء":"Cancel"}</button>}
                   {b.status==="completed" && !b.sales_invoice_id && <span className="flex items-center gap-1"><input aria-label={isAr?"تاريخ استحقاق الفاتورة":"Invoice due date"} type="date" min={new Date().toISOString().slice(0,10)} value={dueDates[b.id]??defaultDueDate()} onChange={(e)=>setDueDates((old)=>({...old,[b.id]:e.target.value}))} className="min-h-[32px] rounded border bg-transparent px-1" /><button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.createBookingDraftInvoice(aeId,b.id,{due_date:dueDates[b.id]??defaultDueDate()}))} className="underline">{isAr?"فاتورة مسودة":"Draft invoice"}</button></span>}
                   {b.sales_invoice_id && <span className="text-xs text-slate-500">{isAr?"فاتورة مسودة مرتبطة":"Draft invoice linked"} · {b.sales_invoice_id.slice(0,8)}</span>}
                 </div></td>
