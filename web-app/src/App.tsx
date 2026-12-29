@@ -92,6 +92,7 @@ import { ProjectsTimeView } from "./components/e4/ProjectsTimeView";
 import { WorkOrdersView } from "./components/e4/WorkOrdersView";
 import { BomView } from "./components/e4/BomView";
 import { ProductionOrdersView } from "./components/e4/ProductionOrdersView";
+import { SitesAttachmentsView } from "./components/e4/SitesAttachmentsView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -99,7 +100,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
   const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
-  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench" | "bookings">("projects");
+  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench" | "bookings" | "sites-attachments">("projects");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -1586,6 +1587,11 @@ export const App: React.FC = () => {
             <button type="button" data-testid="operations-tab-bookings" onClick={() => setOperationsSubTab("bookings")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "bookings" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
               {locale === "ar" ? "حجوزات الموارد (M44)" : "Resource Bookings (M44)"}
             </button>
+            {(entityContext?.actor.permissions.includes("site.read") || entityContext?.actor.permissions.includes("attachment.read")) && (
+              <button type="button" data-testid="operations-tab-sites-attachments" onClick={() => setOperationsSubTab("sites-attachments")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "sites-attachments" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
+                {locale === "ar" ? "الفروع والمرفقات (M47/M49)" : "Sites & Attachments (M47/M49)"}
+              </button>
+            )}
             <button
               type="button"
               data-testid="operations-tab-workbench"
@@ -1616,6 +1622,8 @@ export const App: React.FC = () => {
             <ProductionOrdersView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
           ) : operationsSubTab === "bookings" ? (
             <BookingsWorkspaceView locale={locale} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} customers={o2cData.customers} />
+          ) : operationsSubTab === "sites-attachments" ? (
+            <SitesAttachmentsView locale={locale} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
           ) : (
             <OperationalModuleView
               locale={locale}
