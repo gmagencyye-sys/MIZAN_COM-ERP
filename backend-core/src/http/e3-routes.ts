@@ -294,14 +294,14 @@ export function registerE3Routes(deps: {
 
   app.get("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
     const meta = buildMeta(c);
-    const { ctx, e3 } = await authAndPerm(c, "party_identity.read");
+    const { ctx, e3 } = await authAndPerm(c, "crm_opportunity.read");
     const items = await e3.listCrmOpportunities({ ctx });
     return c.json({ ok: true, data: { items }, meta }, 200);
   });
 
   app.post("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authAndPerm(c, "party_link.create");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_opportunity.create");
     const cmd = await parseE3Command({
       c,
       schema: CreateCrmOpportunityPayloadSchema,

@@ -459,6 +459,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         title: "Valid SAR Opp", currency_code: "SAR", expected_value_minor: "5000",
       })).status, 201);
 
+      // M46: canonical CRM read permissions deny the viewer despite legacy party read grants.
+      const viewerCrmLeads = await app.request(
+        `/api/v1/entities/${aeA}/crm/leads`,
+        { headers: { Authorization: "Bearer tok-e3-viewer-a" } }
+      );
+      assert.equal(viewerCrmLeads.status, 403);
+      const viewerCrmOpportunities = await app.request(
+        `/api/v1/entities/${aeA}/crm/opportunities`,
+        { headers: { Authorization: "Bearer tok-e3-viewer-a" } }
+      );
+      assert.equal(viewerCrmOpportunities.status, 403);
+
       // M08 Sales Order with durable sales_order_lines + M11 Partial -> Over-delivery 409 -> Final Delivery -> O2C Invoice non-duplication
       const soMissingTax = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-orders", {
         party_link_id: partyIdA,
