@@ -295,6 +295,7 @@ export interface MizanPersistencePort {
   readonly projectsTimeTracking?: import("./projects-time-port.js").MizanProjectsTimeTrackingPersistencePort;
   readonly workOrders?: import("./work-orders-port.js").MizanWorkOrdersPersistencePort;
   readonly bom?: import("./bom-port.js").MizanBomPersistencePort;
+  readonly productionOrders?: import("./production-orders-port.js").MizanProductionOrdersPersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 

@@ -491,6 +491,38 @@ export const debitNotes = pgTable(
   ]
 );
 
+export const productionOrders = pgTable(
+  "production_orders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    orderNumber: text("order_number").notNull(),
+    bomHeaderId: uuid("bom_header_id").notNull(),
+    warehouseId: uuid("warehouse_id").notNull(),
+    plannedQtyScaled: bigint("planned_qty_scaled", { mode: "bigint" }).notNull(),
+    completedQtyScaled: bigint("completed_qty_scaled", { mode: "bigint" }).notNull().default(0n),
+    unitScale: smallint("unit_scale").notNull().default(2),
+    status: text("status").notNull().default("planned"),
+    createdByUserId: uuid("created_by_user_id").notNull().references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    releasedAtUtc: timestamp("released_at_utc", { withTimezone: true }),
+    releasedByUserId: uuid("released_by_user_id").references(() => principals.id),
+    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
+    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
+    cancelReason: text("cancel_reason"),
+    totalMaterialCostMinor: bigint("total_material_cost_minor", { mode: "bigint" }),
+    currencyCode: text("currency_code"),
+    journalEntryId: uuid("journal_entry_id"),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).defaultNow(),
+  },
+  (t) => [
+    unique("production_orders_accounting_entity_id_order_number_key").on(t.accountingEntityId, t.orderNumber),
+  ]
+);
+
 export const inventoryFifoLayers = pgTable("inventory_fifo_layers", {
   id: uuid("id").defaultRandom().primaryKey(),
   accountingEntityId: uuid("accounting_entity_id")

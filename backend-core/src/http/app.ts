@@ -27,6 +27,7 @@ import { registerRentalLeasesRoutes } from "./rental-leases-routes.js";
 import { registerProjectsTimeTrackingRoutes } from "./projects-time-routes.js";
 import { registerWorkOrdersRoutes } from "./work-orders-routes.js";
 import { registerBomRoutes } from "./bom-routes.js";
+import { registerProductionOrderRoutes } from "./production-orders-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1374,6 +1375,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     persistence,
     buildMeta,
     requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E4 Slice 7: M43 Production & Manufacturing Orders ---
+  registerProductionOrderRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+    nowUtcIso: () => clock.nowUtcIso(),
   });
 
   return app;
