@@ -1050,6 +1050,32 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       });
       assert.equal(preserveCancel.status, 200);
       assert.equal((preserveCancel.json["data"] as { work_order: Record<string, unknown> }).work_order["actual_cost_minor"], "750");
+
+      const cancelledPendingCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: "/work-orders", token: "tok-m41-owner-a",
+        payload: { work_order_number: "WO-CANCEL-PENDING-PRICE", title: "Cancelled pending actual price", work_order_type: "calibration", scheduled_date: "2026-05-22", currency_code: "SAR", estimated_cost_minor: "1000" },
+      });
+      assert.equal(cancelledPendingCreate.status, 201);
+      const cancelledPendingId = String((cancelledPendingCreate.json["data"] as { work_order: Record<string, unknown> }).work_order["id"]);
+      const cancelledWithoutActual = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${cancelledPendingId}/cancel`, token: "tok-m41-admin-a",
+        payload: { cancellation_reason: "Cancelled before actual spend was known." },
+      });
+      assert.equal(cancelledWithoutActual.status, 200);
+      assert.equal((cancelledWithoutActual.json["data"] as { work_order: Record<string, unknown> }).work_order["actual_cost_minor"], null);
+      const cancelledPrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${cancelledPendingId}/actual-cost`, token: "tok-m41-owner-a",
+        payload: { actual_cost_minor: "1200" },
+      });
+      assert.equal(cancelledPrice.status, 200);
+      const cancelledPriceRow = (cancelledPrice.json["data"] as { work_order: Record<string, unknown> }).work_order;
+      assert.equal(cancelledPriceRow["status"], "cancelled");
+      assert.equal(cancelledPriceRow["actual_cost_minor"], "1200");
+      const cancelledAfterPricing = await readSummary("tok-m41-owner-a");
+      assert.ok(cancelledAfterPricing.cancelled_actuals_by_currency.some(
+        (row) => row.currency_code === "SAR" && row.actual_spent_minor === "1950"
+      ), "cancelled actuals must include the previously saved 750 and deferred 1200 actual costs");
+      await assertZeroReconciliations();
     } finally {
       await db.close();
     }
