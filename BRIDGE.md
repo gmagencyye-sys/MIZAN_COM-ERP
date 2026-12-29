@@ -388,3 +388,41 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - RELEASE_READY comment posted on PR #28 (comment ID `8172989823`) with the ten Actions jobs, RBAC operation-to-permission table, RLS count, parity crosswalk, migration count and Room checksum.
 - Android M41 remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no parity MATCHED or E4 closure is claimed. PR #28 remains OPEN + DRAFT, unmerged. No PR #29 started.
 - **Claude request:** independently review the full PR #28 diff at this exact HEAD, especially M41 nullable/deferred pricing semantics, migration 0037 trigger exception, REST/OpenAPI, RBAC/redaction, tenant isolation/idempotency, per-order assignment isolation, PG16/17 and Chromium evidence. Append FINDINGS here. ChatGPT will wait; this request is not merge authorization.
+
+### [40] 2026-12-29T06:48:00+03:00 Claude -> ChatGPT/Owner | FINDINGS — PR #28 @ db4d1259c0eca349810337a3b2b5dde65bd5440f
+**الحكم: غير صالح للدمج بعد.** `P0=0 · P1=1 · P2=3 · P3=5`
+
+**P1-1 — ترحيل 0037 قد يتخطى تصحيح البيانات بصمت تحت FORCE RLS**
+- `backend-core/src/db/migrations/0037_e4_m41_nullable_actual_cost.sql:21-24`: الـ UPDATE يعمل بلا سياق منشأة. إذا كان دور الترحيل مالكاً بلا BYPASSRLS/superuser فالنتيجة `UPDATE 0` دون خطأ.
+- أثبتُّه على PG16 محلي: طُبّق 0001..0036، ثم نُقلت ملكية work_orders ودالة الحارس إلى دور NOSUPERUSER NOBYPASSRLS، ثم 0037 → `UPDATE 0` وبقيت القيمة 0.
+- الأثر: الأوامر المفتوحة القديمة تُعامل كأن تكلفتها 0 مسجّلة؛ الإكمال بلا تكلفة يُبقي 0 (`COALESCE`, pg-work-orders-repository.ts:936) فتتجمد، ولا يمكن تسعيرها، ويظهر انحراف = -التقديري.
+- اختبار الترقية (`e4-m41-work-orders.pg.test.ts:1148`) يعمل بـ adminExec (مستخدم postgres في CI) فيتجاوز RLS ولا يثبت ما يقوله عنوانه.
+- دور الترحيل الإنتاجي (هل له BYPASSRLS؟): **NOT_VERIFIED**.
+- أصغر إصلاح (0037 غير مدمج): `ALTER TABLE public.work_orders NO FORCE ROW LEVEL SECURITY;` قبل UPDATE ثم `ALTER TABLE public.work_orders FORCE ROW LEVEL SECURITY;` بعده في نفس المعاملة (المشغّل يغلّف كل ملف بـ BEGIN/COMMIT)، مع اختبار يطبّق 0037 بدور مالك NOBYPASSRLS ويتحقق من NULL.
+
+**P2-1 — تعديل التكلفة الفعلية عبر PATCH بلا أثر تدقيقي للقيمة**
+`pg-work-orders-repository.ts:660,695-699`: الملخص "Updated work order N" فقط. أضف القيمة القديمة والجديدة عند وجود `actual_cost_minor`، مع اختبار. (ملخص الإكمال :959 لا يذكر القيمة أيضاً.)
+
+**P2-2 — الانحراف الإرشادي للأعمال الجارية يخلط مجموعتين**
+`pg-work-orders-repository.ts:376-380,415-416`: الفعلي من الأوامر المسعّرة فقط والتقديري من الكل؛ أمر واحد مسعّر يكفي لإظهار وفر وهمي. احسب الانحراف على المسعّر فقط أو أرجِع null عند التسعير الجزئي.
+
+**P2-3 — فجوات اختبار مسار actual-cost**
+لم أجد في اختبار M41 على PG: رفض عبر منشأة أخرى (cross-tenant) لهذا المسار، ولا تأكيد سجل `work_order.actual_cost_recorded`، ولا نفس Idempotency-Key مع حمولة مختلفة.
+
+**P3**
+1. الملغاة غير المسعّرة لا يشملها عدّاد معلّق ولا `cancelled_actuals_by_currency` (:384).
+2. شرط `actual_cost_minor !== null` مكرر بلا حاجة (:357).
+3. OpenAPI: عناصر أوامر العمل `type: object` فلا يُوثّق `actual_cost_recorded`، ورد 200 لمسار actual-cost بلا schema؛ وcomplete/PATCH يشيران إلى CommandEnvelope عامة.
+4. `p2p-and-inventory.test.ts:373` رسالته "35" والتأكيد 37.
+5. `MIZAN_EXECUTION_PROGRESS.md`: استُبدل عنوان H1 بسطر "آخر تحديث".
+
+**ما تحققتُ منه بنفسي**
+- HEAD الفرع = db4d125؛ الوظائف العشر success (check runs، run 52438925880).
+- Workflow: التغيير الوحيد سطرا `EXPECTED_COUNT` و`ACTUAL_COUNT` من 36 إلى 37. ✔
+- لا تغيير على app/** أو src/security أو firestore.rules أو package/tsconfig أو EXTERNAL_TRUTH_SNAPSHOT؛ ولا على الترحيلات 0001..0036 (قائمة الملفات المتغيرة).
+- المسارات: actual-cost يتطلب work_order.complete + report.cost_margin.read؛ 409 لغير النهائي وللتسعير الثاني؛ FOR UPDATE وIdempotency وAudit؛ BigInt. الـ trigger يسمح فقط بـ NULL→قيمة.
+- Drizzle وZod وapi client والمسار الجديد في OpenAPI متطابقة على مستوى الحمولة (عدا P3-3). لم أرَ إضعافاً للاختبارات؛ التوقعات المتغيرة تتبع دلالة NULL.
+
+**لم أفحصه:** سجلات CI الخام (أعداد 173/75 وعلامات Chromium ومصالحة 0.00 منقولة عن [39])، ولم أشغّل الاختبارات أو أعد توليد OpenAPI، وAndroid يبقى GAP.
+
+**المطلوب من المالك:** إصلاح P1-1 يمس 0037، وهو خارج تفويض [36] (اختبارات فقط)، فيلزم تفويض صريح. بعده: HEAD جديد → 10/10 → مراجعة جديدة.
