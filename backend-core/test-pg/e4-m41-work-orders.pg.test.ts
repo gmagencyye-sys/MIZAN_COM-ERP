@@ -262,11 +262,11 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
     const db = await createIsolatedDb("mig31");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 36);
+      assert.equal(allFiles.length, 37);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 36);
+      assert.equal(first.length, 37);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 36);
+      assert.equal(second.length, 37);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const rlsRes = await db.adminExec.query<{ cnt: string }>(
@@ -464,12 +464,18 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         cost_center_id: w.ccA,
         site_id: w.siteA,
       };
+      const operatorCostCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: "/work-orders", token: "tok-m41-op-a",
+        payload: { ...createPayload, work_order_number: "WO-2026-OP-COST-REJECT" },
+      });
+      assert.equal(operatorCostCreate.status, 403, "operator cannot create a non-zero estimated cost without report.cost_margin.read");
+
       const createRes = await sendSignedCommand({
         app,
         method: "POST",
         aeId: w.aeA,
         subPath: "/work-orders",
-        token: "tok-m41-op-a",
+        token: "tok-m41-owner-a",
         payload: createPayload,
         idemKey: createIdem,
       });
@@ -477,7 +483,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       const wo1 = (createRes.json["data"] as { work_order: Record<string, unknown> }).work_order;
       const wo1Id = String(wo1["id"]);
       assert.equal(wo1["status"], "open");
-      assert.equal(wo1["estimated_cost_minor"], null);
+      assert.equal(wo1["estimated_cost_minor"], "12000");
       assert.equal(wo1["actual_cost_minor"], null);
       assert.equal(wo1["cost_variance_minor"], null);
 
@@ -487,7 +493,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         method: "POST",
         aeId: w.aeA,
         subPath: "/work-orders",
-        token: "tok-m41-op-a",
+        token: "tok-m41-owner-a",
         payload: createPayload,
         idemKey: createIdem,
       });
@@ -498,7 +504,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         method: "POST",
         aeId: w.aeA,
         subPath: "/work-orders",
-        token: "tok-m41-op-a",
+        token: "tok-m41-owner-a",
         payload: createPayload,
         idemKey: createIdem,
         overrideHash: "0".repeat(64),
@@ -511,7 +517,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         method: "POST",
         aeId: w.aeA,
         subPath: "/work-orders",
-        token: "tok-m41-op-a",
+        token: "tok-m41-owner-a",
         payload: createPayload,
       });
       assert.equal(dupNumRes.status, 409);
@@ -546,19 +552,52 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         "in_progress"
       );
 
+      const deniedFieldCost = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/complete`,
+        token: "tok-m41-op-a", payload: { actual_cost_minor: "13500", completion_notes: "Must be denied." },
+      });
+      assert.equal(deniedFieldCost.status, 403, "operator field completion cannot submit financial actuals");
+
+      const deniedPatchEstimated = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA, subPath: `/work-orders/${wo1Id}`,
+        token: "tok-m41-op-a", payload: { estimated_cost_minor: "13000" },
+      });
+      assert.equal(deniedPatchEstimated.status, 403);
+      const deniedPatchActual = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA, subPath: `/work-orders/${wo1Id}`,
+        token: "tok-m41-op-a", payload: { actual_cost_minor: "100" },
+      });
+      assert.equal(deniedPatchActual.status, 403);
+
       const completeRes = await sendSignedCommand({
         app,
         method: "POST",
         aeId: w.aeA,
         subPath: `/work-orders/${wo1Id}/complete`,
         token: "tok-m41-op-a",
-        payload: { actual_cost_minor: "13500", completion_notes: "Filters & oil replaced." },
+        payload: { completion_notes: "Filters & oil replaced." },
       });
       assert.equal(completeRes.status, 200);
-      assert.equal(
-        (completeRes.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
-        "completed"
-      );
+      const fieldCompleted = (completeRes.json["data"] as { work_order: Record<string, unknown> }).work_order;
+      assert.equal(fieldCompleted["status"], "completed");
+      assert.equal(fieldCompleted["actual_cost_minor"], null, "field completion leaves actual cost unknown");
+
+      const priceIdem = `idem-price-${randomUUID()}`;
+      const priceRes = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "13500" }, idemKey: priceIdem,
+      });
+      assert.equal(priceRes.status, 200);
+      const priceReplay = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "13500" }, idemKey: priceIdem,
+      });
+      assert.equal(priceReplay.status, 200, "identical pricing idempotency replay returns cached success");
+      const secondPrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-admin-a", payload: { actual_cost_minor: "13501" },
+      });
+      assert.equal(secondPrice.status, 409, "second pricing attempt with a new key is rejected");
 
       // Owner reads detail -> sees exact AUD-09 cost_variance_minor = "1500"
       const ownerDetail = await app.request(`/api/v1/entities/${w.aeA}/work-orders/${wo1Id}`, {
@@ -773,6 +812,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(acctBody.data.items.length, 2);
       assert.equal(acctBody.data.summary["open_count"], 0);
       assert.equal(acctBody.data.summary["completed_count"], 1);
+      assert.equal(acctBody.data.summary["completed_pending_pricing_count"], 0);
       assert.equal(acctBody.data.summary["cancelled_count"], 1);
       assert.equal(acctBody.data.summary["total_estimated_cost_minor"], "12000");
       assert.equal(acctBody.data.summary["total_actual_cost_minor"], "13500");
@@ -923,7 +963,6 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       ]);
       assert.deepEqual(mixed.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" },
-        { currency_code: "USD", cancelled_count: 1, actual_spent_minor: "0" },
       ]);
 
       const redacted = await readSummary("tok-m41-view-a", "work_order_type=calibration");
@@ -938,7 +977,6 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       ]);
       assert.deepEqual(redacted.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: null },
-        { currency_code: "USD", cancelled_count: 1, actual_spent_minor: null },
       ]);
     } finally {
       await db.close();
