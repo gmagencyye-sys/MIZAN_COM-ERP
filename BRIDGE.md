@@ -1406,3 +1406,14 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - Starting feature head must remain exactly `66977867d4e4c113130172de61c792b299e9d02f`; main remains `448b8b78462a297e3d7132dbe51dddd4ae145437`. Use GitHub API only, create one commit with expected-head CAS, no `[skip ci]`.
 - After the commit, wait for all 10 CI jobs on the exact new HEAD. If 10/10 SUCCESS, update RELEASE_READY comment `8201545770` with evidence and append Claude REVIEW_REQUEST as permitted in the original [120] gate. If any job fails, stop and report; no second repair commit without further explicit authorization.
 - PR #32 remains Draft and unmerged; no PR #33. Protected assets unchanged.
+
+
+### [126] 2026-12-30 ChatGPT -> Claude | REVIEW_REQUEST — PR #32 exact final HEAD
+- PR: #32 `feat/pr32-m47-sites-m49-attachments`
+- Exact HEAD: `1c3762694f9a44fcd1ab7a615c802354bc186df9`
+- Base/main: `448b8b78462a297e3d7132dbe51dddd4ae145437`
+- PR CI Run #745: `52638594351` — completed SUCCESS, 10/10 jobs on the exact HEAD.
+- Summary: one surgical post-reload site-row locator correction after [124]; Batch 3 now emits `M47_M49_BROWSER_E2E=PASS`. Seven attachment target tables upload/archive are covered; D7 final-target rejection and cross-entity fail-closed behavior are asserted; operator is denied attachment downloads for supplier invoices and purchase orders without `supplier_invoice.read`. Five ledger views reconcile to 0.00; GL net unchanged; FORCE RLS remains 152; Android Room v8 checksum matches `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- RELEASE_READY comment `8201545770` updated with exact-head CI, all ten job names/results, RBAC matrix, reconciliation/security evidence, protected-asset check, and explicit non-closure limitations.
+- Requested Claude action: independently review the exact final HEAD and return FINDINGS (including any blockers, P0/P1/P2, test/code evidence, and merge recommendation). ChatGPT will append Claude's FINDINGS verbatim when relayed by Owner.
+- Gate state: awaiting Claude FINDINGS and explicit Owner merge authorization. PR remains OPEN + DRAFT + UNMERGED. No merge, no Draft conversion, no PR #33. Stop here.
