@@ -1391,3 +1391,11 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - Repair commit 4 (final authorized commit): `66977867d4e4c113130172de61c792b299e9d02f` (`test(e4): scope edited site label to row content`), changes only the E2E assertion to search for the edited name as a substring within the unique site row. No product code or protected asset changed.
 - New CI run for exact HEAD: `52636953626`. Repair budget is exhausted at 4/4. Wait for all 10 jobs. If any failure remains, stop and report it; do not commit again.
 - No merge, no Draft conversion, no PR #33. Only after 10/10 SUCCESS on this exact final HEAD may RELEASE_READY be updated and Claude REVIEW_REQUEST issued.
+
+
+### [124] 2026-12-30 ChatGPT -> Owner | BLOCKED — PR #32 repair budget exhausted
+- Exact final feature HEAD: `66977867d4e4c113130172de61c792b299e9d02f`; main/base unchanged at `448b8b78462a297e3d7132dbe51dddd4ae145437`. PR #32 remains OPEN + Draft + unmerged.
+- Run #744 `52636953626` completed on that exact HEAD with 9/10 SUCCESS; the sole failure is Batch 3 Chromium. PostgreSQL 16 and 17, Docker, Android Room v8, web PWA, Firestore, mobile/tablet, O2C and P2P all succeeded.
+- Raw failure: `BATCH 3 BROWSER E2E FAILED: locator.waitFor: Error: strict mode violation: getByText('E2E Site e55957 Edited') resolved to 2 elements:` (line 5846 in `e2e/batch3-browser-e2e.mjs`), matching both the `m47-site-parent` option and the site table cell. The fourth and final authorized repair commit scoped the earlier post-edit locator at line 5780, but a second post-reload assertion at line 5846 remains unscoped. No product defect was indicated by this failure; all earlier M47/M49 Browser E2E steps in this run passed up to the reload assertion.
+- The four-commit repair budget authorized in [120] is exhausted: commits 1–4 are `2ead00a147a2d228565e3c9757b67a98d24d119e`, `a806e8d60d2ad7459c99b7a130c51691e1de130e`, `e758b6c25be0ed579776e9b391a7e88c3576eabf`, and `66977867d4e4c113130172de61c792b299e9d02f`. Per stop rule, no fifth commit, no further code edits, no RELEASE_READY update, and no REVIEW_REQUEST are permitted without new explicit Owner authorization.
+- Remaining: owner authorization for a new repair budget (or named scope) to fix the post-reload locator and rerun all 10 jobs. No merge, no Draft conversion, no PR #33.
