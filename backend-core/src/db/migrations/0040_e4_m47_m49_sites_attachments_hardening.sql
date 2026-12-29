@@ -322,8 +322,17 @@ GRANT UPDATE (used_storage_bytes, updated_at_utc)
   ON public.entity_quotas TO mizan_owner;
 GRANT INSERT ON public.quota_usage_ledger TO mizan_owner;
 
--- Keep the ownership ACL changes local to this migration transaction.
--- SET LOCAL ROLE restores the caller's SET ROLE (mizan_migrator) at COMMIT.
-SET LOCAL ROLE mizan_owner;
-REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_m49_reclaim_attachment(UUID) TO mizan_app;
+-- Apply the function ACL as its dedicated owner, then restore the exact
+-- invoker role before pg-migrator records this migration in schema_migrations.
+-- Leaving SET LOCAL ROLE mizan_owner active until COMMIT would make that
+-- tracker INSERT run as mizan_owner and fail under least privilege.
+DO $m49_function_acl$
+DECLARE
+  v_migration_role name := current_user;
+BEGIN
+  EXECUTE 'SET LOCAL ROLE mizan_owner';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM PUBLIC';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.fn_m49_reclaim_attachment(UUID) TO mizan_app';
+  EXECUTE format('SET LOCAL ROLE %I', v_migration_role);
+END
+$m49_function_acl$;
