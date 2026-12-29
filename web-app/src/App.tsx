@@ -1115,14 +1115,6 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              data-testid="commercial-tab-crm"
-              onClick={() => setCommercialSubTab("crm")}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${commercialSubTab === "crm" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}
-            >
-              {locale === "ar" ? "إدارة علاقات العملاء (M46)" : "CRM Leads & Opportunities (M46)"}
-            </button>
-            <button
-              type="button"
               data-testid="commercial-tab-e3-operations"
               onClick={() => setCommercialSubTab("e3_operations")}
               className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${commercialSubTab === "e3_operations"
@@ -1130,6 +1122,14 @@ export const App: React.FC = () => {
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}
             >
               {locale === "ar" ? "عمليات E3 (M07/M08/M09/M11/M14/M56)" : "E3 Operations (M07/M08/M09/M11/M14/M56)"}
+            </button>
+            <button
+              type="button"
+              data-testid="commercial-tab-crm"
+              onClick={() => setCommercialSubTab("crm")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${commercialSubTab === "crm" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}
+            >
+              {locale === "ar" ? "إدارة علاقات العملاء (M46)" : "CRM Leads & Opportunities (M46)"}
             </button>
 
           </div>

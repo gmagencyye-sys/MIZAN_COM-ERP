@@ -255,12 +255,13 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
         const party=await tx.query<{id:string;party_kind:string;is_active:boolean}>(`SELECT id,party_kind,is_active FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2 FOR SHARE`,[aeId,booking["party_link_id"]]);
         if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking customer is not an active customer party link in this entity.",{conflict_reason:"BOOKING_CUSTOMER_INVALID"});
         const rateId=booking["tax_rate_id_snapshot"] as string|null;
-        const taxCategory=rateId?(Number(booking["tax_rate_bps_snapshot"])===0?"zero_rated":"standard"):String(booking["tax_category_snapshot"]);
+        const taxCategory: string = rateId ? (Number(booking["tax_rate_bps_snapshot"])===0?"zero_rated":"standard") : String(booking["tax_category_snapshot"]);
+        const lineTaxCategory = rateId ? undefined : (booking["tax_category_snapshot"] as "exempt" | "zero_rated" | "out_of_scope");
         const invoicePayload:CreateSalesInvoicePayload={
           party_id:String(booking["party_link_id"]),fiscal_period_id:period.rows[0].id,
           issue_date:issueDate,due_date:payload.due_date,currency_code:currency,exchange_rate:exchangeRate,
           notes:payload.notes??`Draft invoice for booking ${bookingId}`,
-          lines:[{description:`Booking ${bookingId}`,quantity_scaled:String(booking["billable_slots"]),unit_scale:0,unit_price_minor:String(booking["price_rate_minor"]),...(rateId?{tax_rate_id:rateId}:{tax_category:taxCategory})}],
+          lines:[{description:`Booking ${bookingId}`,quantity_scaled:String(booking["billable_slots"]),unit_scale:0,unit_price_minor:String(booking["price_rate_minor"]),...(rateId?{tax_rate_id:rateId}:{tax_category:lineTaxCategory})}],
         };
         const invoiceKey=`booking-invoice-${createHash("sha256").update(idempotencyKey).digest("hex").slice(0,40)}`;
         const invoice=await insertDraftSalesInvoiceInTx(tx,{ctx,commandId,executionMode:"SERVER_ACCEPTED",idempotencyKey:invoiceKey,requestHash,payload:invoicePayload,nowUtcIso,meta,taxSnapshotOverride:{taxRateId:rateId,taxCategory,rateBps:Number(booking["tax_rate_bps_snapshot"])}});
