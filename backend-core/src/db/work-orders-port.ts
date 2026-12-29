@@ -137,8 +137,17 @@ export interface MizanWorkOrdersPersistencePort {
     readonly workOrderId: string;
     readonly idempotencyKey: string;
     readonly requestHash: string;
-    readonly actualCostMinor: string;
+    readonly actualCostMinor?: string;
     readonly completionNotes: string | null;
+    readonly includeCostMargin: boolean;
+  }): Promise<{ readonly work_order: WorkOrderRecord }>;
+  recordActualCost(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly requestId: string;
+    readonly workOrderId: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly actualCostMinor: string;
     readonly includeCostMargin: boolean;
   }): Promise<{ readonly work_order: WorkOrderRecord }>;
   cancelWorkOrder(params: {
