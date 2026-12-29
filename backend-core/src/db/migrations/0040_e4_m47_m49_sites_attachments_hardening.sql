@@ -290,6 +290,7 @@ $$;
 -- Never leave the privileged quota-reclaim function owned by the migration superuser.
 -- The dedicated owner is NOSUPERUSER + NOBYPASSRLS; FORCE RLS remains in force.
 ALTER FUNCTION public.fn_m49_reclaim_attachment(UUID) OWNER TO mizan_owner;
+GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO mizan_owner;
 GRANT SELECT ON public.accounting_entity_memberships,
                 public.document_attachments,
                 public.entity_quotas,
