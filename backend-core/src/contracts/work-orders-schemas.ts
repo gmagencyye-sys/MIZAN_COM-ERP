@@ -46,7 +46,7 @@ export const CreateWorkOrderPayloadSchema = z
       .string()
       .trim()
       .regex(/^[A-Z]{3,10}$/, "currency_code must be 3-10 uppercase letters."),
-    estimated_cost_minor: NonNegativeMinorStringSchema.optional(),
+    estimated_cost_minor: NonNegativeMinorStringSchema.optional().default("0"),
     project_id: z.string().uuid().nullable().optional(),
     fixed_asset_id: z.string().uuid().nullable().optional(),
     assigned_employee_id: z.string().uuid().nullable().optional(),
