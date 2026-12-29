@@ -965,8 +965,18 @@ async function main() {
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
+      const contextPayload = await contextResponse.json().catch(() => null);
+      const fiscalPeriodBody = await fiscalPeriodResponse.text();
+      const contextRole = contextPayload?.data?.actor?.role_code ?? contextPayload?.data?.context?.actor?.role_code ?? null;
+      console.log("B3_FISCAL_PERIOD_DIAGNOSTIC", JSON.stringify({
+        contextRole,
+        contextMethod: contextResponse.request().method(),
+        fiscalPeriodMethod: fiscalPeriodResponse.request().method(),
+        fiscalPeriodStatus: fiscalPeriodResponse.status(),
+        fiscalPeriodBody: fiscalPeriodBody.slice(0, 1000),
+      }));
       assert.equal(contextResponse.status(), 200, `context endpoint returned ${contextResponse.status()}`);
-      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${fiscalPeriodResponse.status()}`);
+      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${fiscalPeriodResponse.status()}: ${fiscalPeriodBody.slice(0, 300)}`);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
       await targetPage.waitForFunction(
         () => document.querySelector('[data-testid="loaded-currency-summary"]')?.textContent?.includes("SAR (10^2)")
