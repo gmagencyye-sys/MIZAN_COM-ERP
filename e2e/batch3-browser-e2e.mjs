@@ -5128,8 +5128,8 @@ async function main() {
            ($1,$2,2,$4,'SAR',-100,1.000000,-100,'M43 opening equity')`,
         [aeId, m43OpeningJeId, invAccId, openingEquityId]
       );
-      const layers = [{ qty: 100, unitCost: 34, totalCost: 34 }, { qty: 200, unitCost: 33, totalCost: 66 }];
-      for (const [index, layer] of layers.entries()) {
+      const m43SeedLayers = [{ qty: 100, unitCost: 34, totalCost: 34 }, { qty: 200, unitCost: 33, totalCost: 66 }];
+      for (const [index, layer] of m43SeedLayers.entries()) {
         const movementId = randomUUID();
         const movementNo = m43DocNo + "-" + (index + 1);
         const occurred = new Date(Date.parse(m43Today + "T00:00:00.000Z") + index * 1000).toISOString();
@@ -5208,7 +5208,7 @@ async function main() {
            FROM public.production_orders WHERE accounting_entity_id=$1 AND order_number=$2`,
         [aeId, m43OrderNumber]
       );
-      const layers = await tx.query(
+      const m43FinishedLayers = await tx.query(
         `SELECT count(*)::int AS count,
                 sum(round(remaining_qty_scaled::numeric*unit_cost_minor::numeric/power(10::numeric,unit_scale)))::text AS total_cost
            FROM public.inventory_fifo_layers WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
@@ -5229,7 +5229,7 @@ async function main() {
           WHERE accounting_entity_id=$1 AND journal_entry_id=$2`,
         [aeId, order.rows[0].journal_entry_id]
       );
-      return { order: order.rows[0], layers: layers.rows[0], movements: movements.rows, stock: stock.rows, postings: postings.rows[0] };
+      return { order: order.rows[0], layers: m43FinishedLayers.rows[0], movements: movements.rows, stock: stock.rows, postings: postings.rows[0] };
     });
     assert.equal(m43Persisted.order.status, "completed");
     assert.equal(m43Persisted.order.total_material_cost_minor, "100");
