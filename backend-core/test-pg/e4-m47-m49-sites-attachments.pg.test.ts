@@ -162,8 +162,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         const dbNameResult = await db.adminExec.query<{ db_name: string }>("SELECT current_database() AS db_name");
         const dbName = dbNameResult.rows[0]!.db_name;
         await db.adminExec.exec(`CREATE ROLE ${quotedRole} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
-        await db.adminExec.exec(`ALTER DATABASE "${dbName}" OWNER TO ${quotedRole}`);
-        await db.adminExec.exec(`ALTER SCHEMA public OWNER TO ${quotedRole}`);
+        await db.adminExec.exec(`GRANT USAGE, CREATE ON SCHEMA public TO ${quotedRole} WITH GRANT OPTION`);
         await db.adminExec.exec(`GRANT mizan_owner TO ${quotedRole}`);
         await db.adminExec.exec(`GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO ${quotedRole} WITH GRANT OPTION`);
         await db.adminExec.exec(`GRANT EXECUTE ON FUNCTION public.fn_current_ae_id() TO ${quotedRole} WITH GRANT OPTION`);
