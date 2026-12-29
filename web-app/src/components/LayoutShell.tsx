@@ -327,7 +327,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[#F7F5F2] text-[#1D2430] dark:bg-[#11161E] dark:text-[#F4F3F1]">
+    <div data-testid="layout-root" className={`min-h-screen w-full max-w-full overflow-x-clip flex ${darkMode ? "dark bg-[#11161E] text-[#F4F3F1]" : "bg-[#F7F5F2] text-[#1D2430]"}`}>
       {/* Desktop Persistent Sidebar (272px) */}
       <aside className="no-print hidden lg:flex lg:flex-col lg:w-[272px] lg:shrink-0 border-e border-[#E6E2DB] bg-white dark:border-[#293444] dark:bg-[#1A222E]">
         <div className="h-16 px-5 flex items-center border-b border-[#E6E2DB] dark:border-[#293444]">

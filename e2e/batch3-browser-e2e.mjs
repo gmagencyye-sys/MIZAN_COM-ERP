@@ -5249,6 +5249,18 @@ async function main() {
     const m43OwnerCost = checkerPage.getByTestId("m43-cost-" + m43OrderNumber);
     await m43OwnerCost.waitFor();
     assert.match(await m43OwnerCost.innerText(), /^100 SAR$/);
+    const m43ArabicView = checkerPage.getByTestId("m43-production-orders-view");
+    assert.match(await m43ArabicView.innerText(), /أوامر الإنتاج والتصنيع/);
+    assert.equal(await checkerPage.getByTestId("layout-root").evaluate((el) => el.classList.contains("dark")), false, "initial Light theme must be active");
+    await clickNavTestId(checkerPage, "nav-settings");
+    await checkerPage.getByTestId("settings-tab-general").click();
+    await checkerPage.getByRole("button", { name: "English (LTR)" }).click();
+    await checkerPage.getByRole("button", { name: "Switch to Dark Mode" }).click();
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-production-orders").click();
+    await checkerPage.getByText("Production & Manufacturing Orders (M43)").waitFor();
+    assert.equal(await checkerPage.getByTestId("layout-root").evaluate((el) => el.classList.contains("dark")), true, "Dark theme must apply to the shared shell and M43 descendants");
+    assert.equal(await checkerPage.getByTestId("m43-cost-" + m43OrderNumber).innerText(), "100 SAR");
     console.log("E4_M43_PRODUCTION_ORDERS_BROWSER_E2E=PASS (operator UI lifecycle, independent BOM, exact two-layer FIFO cost, GL, stock, owner cost visibility and operator redaction)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
