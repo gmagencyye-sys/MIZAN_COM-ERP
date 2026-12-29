@@ -179,12 +179,13 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const mainId = String(main.json.data!["site"].id);
       const movedMain = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { is_main: true }, 1);
       assert.equal(movedMain.status, 200, JSON.stringify(movedMain.json));
-      const mainFlags = await db.adminExec.query<{ id: string; is_main: boolean }>(
-        "SELECT id, is_main FROM public.sites WHERE accounting_entity_id=$1 AND id = ANY($2::uuid[]) ORDER BY id",
+      const mainFlags = await db.adminExec.query<{ id: string; is_main: boolean; version: number }>(
+        "SELECT id, is_main, version FROM public.sites WHERE accounting_entity_id=$1 AND id = ANY($2::uuid[]) ORDER BY id",
         [w.aeA, [mainId, parentId]]
       );
       assert.equal(mainFlags.rows.find((r) => r.id === mainId)?.is_main, false);
       assert.equal(mainFlags.rows.find((r) => r.id === parentId)?.is_main, true);
+      const formerMainVersion = mainFlags.rows.find((r) => r.id === mainId)!.version;
       const child = await create("CHILD", { parent_site_id: parentId });
       assert.equal(child.status, 201);
       const childId = String(child.json.data!["site"].id);
@@ -220,7 +221,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         [workOrderId, w.aeA, w.openProject, mainId, w.owner]
       );
       assert.equal(
-        (await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner-token", {}, 1)).status,
+        (await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner-token", {}, formerMainVersion)).status,
         409,
         "an open work order must block site deactivation"
       );
