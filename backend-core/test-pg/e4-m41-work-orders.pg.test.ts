@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createDecipheriv, createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
@@ -1039,6 +1040,107 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
 
       const statuses = [rComplete.status, rCancel.status].sort();
       assert.deepEqual(statuses, [200, 409]);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+
+describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", () => {
+  it("upgrades pre-0037 open/in-progress zero sentinels to NULL under FORCE RLS while preserving finalized legacy values", async () => {
+    const db = await createIsolatedDb("m41_0037_upgrade");
+    const tempDir = mkdtempSync(resolve(tmpdir(), "mizan-m41-0036-"));
+    try {
+      for (const filename of listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter((name) => !name.startsWith("0037_"))) {
+        writeFileSync(resolve(tempDir, filename), readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, filename), "utf8"), "utf8");
+      }
+      const appliedBefore = await runForwardOnlyMigrations(db.adminExec, tempDir);
+      assert.equal(appliedBefore.length, 36);
+      const world = await seedM41World(db.adminExec);
+      const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await db.adminExec.query(
+        `INSERT INTO public.work_orders (
+           id, accounting_entity_id, work_order_number, title, scheduled_date,
+           estimated_cost_minor, currency_code, status, actual_cost_minor
+         ) VALUES
+           ($1, $6, 'M41-0037-OPEN', 'Open sentinel', '2026-12-01', 100, 'SAR', 'open', 0),
+           ($2, $6, 'M41-0037-PROGRESS', 'Progress sentinel', '2026-12-01', 100, 'SAR', 'in_progress', 0),
+           ($3, $6, 'M41-0037-COMPLETED', 'Completed legacy', '2026-12-01', 100, 'SAR', 'completed', 0),
+           ($4, $6, 'M41-0037-CANCELLED', 'Cancelled legacy', '2026-12-01', 100, 'SAR', 'cancelled', 0),
+           ($5, $6, 'M41-0037-OPEN-NONZERO', 'Open known amount', '2026-12-01', 100, 'SAR', 'open', 17)`,
+        [...ids, world.aeA]
+      );
+      const rls = await db.adminExec.query<{ force_rls: boolean }>(
+        `SELECT c.relforcerowsecurity AS force_rls
+         FROM pg_class c WHERE c.oid = 'public.work_orders'::regclass`
+      );
+      assert.equal(rls.rows[0]?.force_rls, true, "work_orders must remain FORCE ROW LEVEL SECURITY before upgrade");
+      const appliedAfter = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.deepEqual(appliedAfter.map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
+      const rows = await db.adminExec.query<{ id: string; actual_cost_minor: string | null }>(
+        `SELECT id, actual_cost_minor::text FROM public.work_orders WHERE id = ANY($1::uuid[])`,
+        [ids]
+      );
+      const byId = new Map(rows.rows.map((row) => [row.id, row.actual_cost_minor]));
+      assert.equal(byId.get(ids[0]!), null);
+      assert.equal(byId.get(ids[1]!), null);
+      assert.equal(byId.get(ids[2]!), "0", "completed legacy zero must remain unchanged");
+      assert.equal(byId.get(ids[3]!), "0", "cancelled legacy zero must remain unchanged");
+      assert.equal(byId.get(ids[4]!), "17", "non-zero open actual must remain unchanged");
+      const forceAfter = await db.adminExec.query<{ force_rls: boolean }>(
+        `SELECT c.relforcerowsecurity AS force_rls
+         FROM pg_class c WHERE c.oid = 'public.work_orders'::regclass`
+      );
+      assert.equal(forceAfter.rows[0]?.force_rls, true);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+      await db.close();
+    }
+  });
+
+  it("permits only the NULL-to-priced transition on a finalized row and rejects other columns, repricing, and deletion", async () => {
+    const db = await createIsolatedDb("m41_0037_final_sql_guard");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const world = await seedM41World(db.adminExec);
+      const id = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.work_orders (
+           id, accounting_entity_id, work_order_number, title, scheduled_date,
+           estimated_cost_minor, currency_code, status, actual_cost_minor
+         ) VALUES ($1, $2, 'M41-0037-SQL-GUARD', 'SQL guard', '2026-12-01', 100, 'SAR', 'completed', NULL)`,
+        [id, world.aeA]
+      );
+      await assert.rejects(
+        db.adminExec.query(
+          `UPDATE public.work_orders
+           SET title = 'forbidden title', actual_cost_minor = 120,
+               updated_by_user_id = $2, updated_at_utc = now()
+           WHERE id = $1`,
+          [id, randomUUID()]
+        ),
+        /WORK_ORDER_FINALIZED_IMMUTABLE/
+      );
+      await db.adminExec.query(
+        `UPDATE public.work_orders
+         SET actual_cost_minor = 120, updated_by_user_id = $2, updated_at_utc = now()
+         WHERE id = $1`,
+        [id, randomUUID()]
+      );
+      await assert.rejects(
+        db.adminExec.query(
+          `UPDATE public.work_orders
+           SET actual_cost_minor = 121, updated_by_user_id = $2, updated_at_utc = now()
+           WHERE id = $1`,
+          [id, randomUUID()]
+        ),
+        /WORK_ORDER_FINALIZED_IMMUTABLE/
+      );
+      await assert.rejects(
+        db.adminExec.query(`DELETE FROM public.work_orders WHERE id = $1`, [id]),
+        /WORK_ORDER_DELETE_FORBIDDEN/
+      );
     } finally {
       await db.close();
     }
