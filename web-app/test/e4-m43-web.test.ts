@@ -66,7 +66,8 @@ test("M43 Arabic offline state is explicit and mutations are disabled", () => {
   assert.match(markup, /أوامر الإنتاج والتصنيع/);
   assert.match(markup, /data-testid="m43-offline"/);
   assert.match(markup, /لا توجد مسودات دون اتصال/);
-  assert.match(markup, /data-testid="m43-save" disabled/);
+  const saveButton = markup.match(/<button[^>]*data-testid="m43-save"[^>]*>/)?.[0] ?? "";
+  assert.ok(saveButton.includes("disabled"), "offline mode must disable the create action");
 });
 
 test("M43 quantity validation stays BigInt-only and the view never creates an offline ledger", () => {
