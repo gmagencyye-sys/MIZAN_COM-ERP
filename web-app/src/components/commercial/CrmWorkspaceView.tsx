@@ -534,7 +534,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                               <select aria-label="Lead stage" value={edit.stage} onChange={(e) => setEdit({ stage: e.target.value })} className="min-h-[34px] rounded border bg-transparent px-2">
                                 <option value="new">new</option><option value="qualified">qualified</option><option value="disqualified">disqualified</option>
                               </select>
-                              <button type="button" disabled={busy} onClick={() => void handleUpdateLead(lead)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save lead changes"}</button>
+                              <button type="button" data-testid="crm-lead-update" disabled={busy} onClick={() => void handleUpdateLead(lead)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save lead changes"}</button>
                             </>}
                             {canConvertLead && lead.stage !== "converted" && lead.stage !== "disqualified" && <>
                               <select aria-label="Existing customer for conversion" value={edit.existing_party_link_id} onChange={(e) => setEdit({ existing_party_link_id: e.target.value, new_party_name: "" })} className="min-h-[34px] rounded border bg-transparent px-2">
@@ -542,7 +542,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                                 {activeCustomers.map((customer) => <option key={customer.id} value={customer.id}>{customer.display_name}</option>)}
                               </select>
                               <input aria-label="New customer name" value={edit.new_party_name} onChange={(e) => setEdit({ new_party_name: e.target.value, existing_party_link_id: "" })} placeholder={isAr ? "أو اسم طرف جديد" : "Or new party name"} className="min-h-[34px] rounded border bg-transparent px-2" />
-                              <button type="button" disabled={busy} onClick={() => void handleConvertLead(lead)} className="text-start font-semibold underline">{isAr ? "تحويل العميل" : "Convert lead"}</button>
+                              <button type="button" data-testid="crm-lead-convert" disabled={busy} onClick={() => void handleConvertLead(lead)} className="text-start font-semibold underline">{isAr ? "تحويل العميل" : "Convert lead"}</button>
                             </>}
                           </div>;
                         })()}
@@ -597,10 +597,10 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                                 <select aria-label="Opportunity stage" value={edit.stage} onChange={(e) => setOpportunityEdits((old) => ({ ...old, [opportunity.id]: { ...edit, stage: e.target.value } }))} className="min-h-[34px] rounded border bg-transparent px-2">
                                   <option value="discovery">discovery</option><option value="proposal">proposal</option><option value="negotiation">negotiation</option>
                                 </select>
-                                <button type="button" disabled={busy} onClick={() => void handleUpdateOpportunity(opportunity)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save changes"}</button>
+                                <button type="button" data-testid="crm-opportunity-update" disabled={busy} onClick={() => void handleUpdateOpportunity(opportunity)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save changes"}</button>
                               </>}
                               {canCloseOpportunity && opportunity.stage !== "won" && opportunity.stage !== "lost" && <div className="flex gap-2">
-                                <button type="button" disabled={busy} onClick={() => void handleCloseOpportunity(opportunity,"won")} className="text-emerald-700 underline">{isAr ? "فوز" : "Won"}</button>
+                                <button type="button" data-testid="crm-opportunity-close-won" disabled={busy} onClick={() => void handleCloseOpportunity(opportunity,"won")} className="text-emerald-700 underline">{isAr ? "فوز" : "Won"}</button>
                                 <button type="button" disabled={busy} onClick={() => void handleCloseOpportunity(opportunity,"lost")} className="text-red-700 underline">{isAr ? "خسارة" : "Lost"}</button>
                               </div>}
                             </div>;
