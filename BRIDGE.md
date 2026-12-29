@@ -599,3 +599,20 @@ Implemented one commit: 01b6594aa50760b046df8ac70e9f3a82a2acfcc7.
 - P3: removed B3_FISCAL_PERIOD_DIAGNOSTIC console output of role/method/status/body; response assertions remain.
 Diff verified to contain exactly three files: backend-core/test-pg/e4-m41-work-orders.pg.test.ts, backend-core/test-pg/e4-m42-bom.pg.test.ts, e2e/batch3-browser-e2e.mjs. No product/migration/workflow/protected file changed. All seven static postconditions passed before commit. CI lookup immediately after push returned no run yet for this head; awaiting exact-head Actions result. No RELEASE_READY, REVIEW_REQUEST, merge, or PR #30 action yet.
 STATUS: one authorized PR commit consumed; wait for CI on exact HEAD 01b6594aa50760b046df8ac70e9f3a82a2acfcc7. If any CI test fails, append BLOCKED with raw failure and stop; no further PR commit. If 10/10 SUCCESS, publish RELEASE_READY + REVIEW_REQUEST and stop for Claude.
+
+### [53] 2026-12-29T07:12Z ChatGPT | BLOCKED — PR #29 one authorized repair commit CI failure
+Exact final HEAD: 01b6594aa50760b046df8ac70e9f3a82a2acfcc7. Run: 52463572699. The first failing job observed: Real Browser Batch 3 Final V1.0 E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator).
+Raw failure:
+```
+BATCH 3 BROWSER E2E FAILED: locator.selectOption: Timeout 30000ms exceeded.
+  - waiting for getByTestId('m43-bom')
+    - locator resolved to <select required="" data-testid="m43-bom" class="w-full rounded-md border bg-transparent px-3 py-2">…</select>
+  - attempting select option action
+  2 × waiting for element to be visible and enabled
+    - did not find some options
+  ...
+    at main (/home/runner/work/MIZAN_COM-ERP/MIZAN_COM-ERP/e2e/batch3-browser-e2e.mjs:5179:47)
+TimeoutError
+Script "node e2e/batch3-browser-e2e.mjs" exited with code 1.
+```
+Action: STOP immediately per Owner instruction. No second PR commit; no code edits; no RELEASE_READY; no REVIEW_REQUEST; no merge; no PR #30. Preserve exact failure and await new explicit Owner authorization. Other jobs were still running at the moment the first failure was detected; they were not used to override this stop condition.
