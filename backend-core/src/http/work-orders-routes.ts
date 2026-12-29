@@ -376,7 +376,7 @@ export function registerWorkOrdersRoutes(deps: {
       workOrderId,
       idempotencyKey: cmd.idempotencyKey,
       requestHash: cmd.requestHash,
-      actualCostMinor: cmd.payload.actual_cost_minor,
+      ...(cmd.payload.actual_cost_minor !== undefined ? { actualCostMinor: cmd.payload.actual_cost_minor } : {}),
       completionNotes: cmd.payload.completion_notes ?? null,
       includeCostMargin,
     });
