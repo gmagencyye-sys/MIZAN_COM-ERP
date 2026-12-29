@@ -303,6 +303,7 @@ async function main() {
     const makerEmail = `maker.b3.${suffix}@mizan.test`;
     const adminMakerEmail = `adminmaker.b3.${suffix}@mizan.test`;
     const checkerEmail = `checker.b3.${suffix}@mizan.test`;
+    const operatorEmail = `operator.b3.${suffix}@mizan.test`;
     const e2ePassword = "MizanB3E2e#2026!";
 
     const makerAuth = await createEmulatorUserAndVerify({
@@ -323,6 +324,12 @@ async function main() {
       password: e2ePassword,
       displayName: "Salma Batch3 Checker",
     });
+    const operatorAuth = await createEmulatorUserAndVerify({
+      authEmulatorHost,
+      email: operatorEmail,
+      password: e2ePassword,
+      displayName: "Yousef Batch3 Operator",
+    });
 
     // Seed authoritative SAR + EUR entity with April (2026-04) & May (2026-05) open fiscal periods
     const wsId = randomUUID();
@@ -334,6 +341,7 @@ async function main() {
     const makerId = randomUUID();
     const adminMakerId = randomUUID();
     const checkerId = randomUUID();
+    const operatorId = randomUUID();
 
     const cashGlId = randomUUID();
     const bankSarGlId = randomUUID();
@@ -384,6 +392,11 @@ async function main() {
       ]
     );
     await adminExec.query(
+      `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+       VALUES ($1, $2, 'b3_operator', 'Yousef Batch3 Operator', $3, 'active')`,
+      [operatorId, operatorAuth.firebaseUid, operatorEmail]
+    );
+    await adminExec.query(
       `INSERT INTO public.workspaces (
          id, workspace_type, display_name,
          created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
@@ -418,6 +431,11 @@ async function main() {
          ($1, $3, 'admin', 'active'),
          ($1, $4, 'owner', 'active')`,
       [aeId, makerId, adminMakerId, checkerId]
+    );
+    await adminExec.query(
+      `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+       VALUES ($1, $2, 'operator', 'active')`,
+      [aeId, operatorId]
     );
     await adminExec.query(
       `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base) VALUES
