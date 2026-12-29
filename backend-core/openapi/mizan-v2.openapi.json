@@ -25919,6 +25919,7 @@
                             "in_progress_count",
                             "completed_count",
                             "cancelled_count",
+                            "completed_pending_pricing_count",
                             "cost_currency_code",
                             "totals_by_currency",
                             "ongoing_totals_by_currency",
@@ -26090,6 +26091,10 @@
                                   }
                                 }
                               }
+                            },
+                            "completed_pending_pricing_count": {
+                              "type": "integer",
+                              "minimum": 0
                             }
                           }
                         }
@@ -26998,6 +27003,75 @@
           },
           "422": {
             "description": "Maintenance record validation failed"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/work-orders/{workOrderId}/actual-cost": {
+      "post": {
+        "operationId": "recordFinalizedWorkOrderActualCost",
+        "summary": "Record actual cost exactly once for a completed or cancelled work order that has no actual cost (M41)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordWorkOrderActualCostCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Actual cost recorded and audited; finalized work order remains frozen"
+          },
+          "403": {
+            "description": "Requires both work_order.complete and report.cost_margin.read"
+          },
+          "409": {
+            "description": "Work order is not finalized or actual cost has already been recorded"
+          },
+          "422": {
+            "description": "Invalid non-negative signed-64-bit actual_cost_minor"
           }
         }
       }
@@ -32067,6 +32141,39 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/CancelWorkOrderPayload"
+              }
+            }
+          }
+        ]
+      },
+      "RecordWorkOrderActualCostPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actual_cost_minor"
+        ],
+        "properties": {
+          "actual_cost_minor": {
+            "$ref": "#/components/schemas/WorkOrderNonNegativeInt64MinorString"
+          }
+        }
+      },
+      "RecordWorkOrderActualCostCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/RecordWorkOrderActualCostPayload"
               }
             }
           }
