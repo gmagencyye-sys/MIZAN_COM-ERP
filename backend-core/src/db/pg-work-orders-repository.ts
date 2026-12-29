@@ -95,6 +95,7 @@ function mapWorkOrderRow(row: WorkOrderRow, includeCostMargin: boolean): WorkOrd
     currency_code: row.currency_code,
     estimated_cost_minor: includeCostMargin ? estimated.toString() : null,
     actual_cost_minor: includeCostMargin ? actual?.toString() ?? null : null,
+    actual_cost_recorded: actual !== null,
     cost_variance_minor: includeCostMargin ? variance?.toString() ?? null : null,
     status: row.status,
     fixed_asset_id: row.fixed_asset_id,
