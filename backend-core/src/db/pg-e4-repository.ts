@@ -256,7 +256,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
         if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking customer is not an active customer party link in this entity.",{conflict_reason:"BOOKING_CUSTOMER_INVALID"});
         const rateId=booking["tax_rate_id_snapshot"] as string|null;
         const taxCategory: string = rateId ? (Number(booking["tax_rate_bps_snapshot"])===0?"zero_rated":"standard") : String(booking["tax_category_snapshot"]);
-        const lineTaxCategory = rateId ? undefined : (booking["tax_category_snapshot"] as "exempt" | "zero_rated" | "out_of_scope");
+        const lineTaxCategory = booking["tax_category_snapshot"] as "exempt" | "zero_rated" | "out_of_scope";
         const invoicePayload:CreateSalesInvoicePayload={
           party_id:String(booking["party_link_id"]),fiscal_period_id:period.rows[0].id,
           issue_date:issueDate,due_date:payload.due_date,currency_code:currency,exchange_rate:exchangeRate,
