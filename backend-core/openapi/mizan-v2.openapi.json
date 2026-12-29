@@ -28341,7 +28341,7 @@
     "/entities/{ae_id}/booking-resources/{resource_id}": {
       "patch": {
         "operationId": "updateBookingResource",
-        "summary": "Update booking resource pricing and tax policy (M44)",
+        "summary": "Update booking resource pricing and tax policy; requires expected_version (M44)",
         "parameters": [
           {
             "name": "ae_id",
@@ -28437,7 +28437,7 @@
     "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
       "post": {
         "operationId": "deactivateBookingResource",
-        "summary": "Deactivate a booking resource (M44)",
+        "summary": "Deactivate a booking resource; requires expected_version (M44)",
         "parameters": [
           {
             "name": "ae_id",
@@ -28695,7 +28695,7 @@
     "/entities/{ae_id}/bookings/{booking_id}": {
       "patch": {
         "operationId": "updateBooking",
-        "summary": "Update and atomically reprice an unfinished booking (M44)",
+        "summary": "Update an unfinished booking; amounts change only with resource or time (M44)",
         "parameters": [
           {
             "name": "ae_id",

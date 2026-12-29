@@ -489,7 +489,8 @@ export function registerE4Routes(deps: {
     const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.update");
     if(!e4.updateBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
     const cmd=await parseE4Command({c,schema:UpdateBookingResourcePayloadSchema,method:"PATCH",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}`,aeId,label:"update booking resource",requireIdempotencyKeyHeader});
-    const out=await e4.updateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+    const out=await e4.updateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
     return c.json(out.body,out.statusCode);
   });
   app.post("/api/v1/entities/:aeId/booking-resources/:resourceId/deactivate", async (c) => {
@@ -497,7 +498,8 @@ export function registerE4Routes(deps: {
     const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.deactivate");
     if(!e4.deactivateBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
     const cmd=await parseE4Command({c,schema:BookingCancelPayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}/deactivate`,aeId,label:"deactivate booking resource",requireIdempotencyKeyHeader});
-    const out=await e4.deactivateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,meta});
+    if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+    const out=await e4.deactivateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,meta});
     return c.json(out.body,out.statusCode);
   });
   app.get("/api/v1/entities/:aeId/bookings", async (c) => {

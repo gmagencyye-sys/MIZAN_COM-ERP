@@ -407,6 +407,7 @@ export const taxRates = pgTable(
     rateBps: integer("rate_bps").notNull(),
     countryCode: text("country_code"),
     isZatcaApplicable: boolean("is_zatca_applicable").notNull().default(false),
+    taxCategory: text("tax_category"),
     isActive: boolean("is_active").notNull().default(true),
     createdByUserId: uuid("created_by_user_id")
       .notNull()
@@ -1060,6 +1061,7 @@ export const bookingResources = pgTable(
     slotMinutes: integer("slot_minutes").notNull().default(60),
     taxRateId: uuid("tax_rate_id"),
     taxCategory: text("tax_category").default("exempt"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
     isActive: boolean("is_active").notNull().default(true),
   },
   (t) => [

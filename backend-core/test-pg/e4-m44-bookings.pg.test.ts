@@ -370,7 +370,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
 
       const resourceUpdate = await signedCommand({
         app, method: "PATCH", path: `${resourcePath}/${resourceId}`, aeId: world.aeA,
-        token: "tok-m39-owner-a", payload: { slot_rate_minor: "7000", slot_minutes: 30 },
+        token: "tok-m39-owner-a", payload: { slot_rate_minor: "7000", slot_minutes: 30 }, expectedVersion: 1,
       });
       assert.equal(resourceUpdate.status, 200);
       const unchangedSnapshot = await db.adminExec.query<{ subtotal_minor: string; price_rate_minor: string }>(
@@ -384,10 +384,10 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const repriced = await signedCommand({ app, method: "PATCH", path: updatePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ends_at_utc: "2026-12-30T11:00Z" }, expectedVersion: 1 });
       assert.equal(repriced.status, 200);
       const repricedData = repriced.json["data"] as Record<string, unknown>;
-      assert.equal(repricedData["billable_slots"], "2");
-      assert.equal(repricedData["price_rate_minor"], "7000");
-      assert.equal(repricedData["price_slot_minutes"], 30);
-      assert.equal(repricedData["subtotal_minor"], "14000");
+      assert.equal(repricedData["billable_slots"], "1", "A time change recalculates from the stored snapshot.");
+      assert.equal(repricedData["price_rate_minor"], "10000");
+      assert.equal(repricedData["price_slot_minutes"], 60);
+      assert.equal(repricedData["subtotal_minor"], "10000");
       assert.equal(repricedData["version"], 2);
       const staleUpdate = await signedCommand({ app, method: "PATCH", path: updatePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { starts_at_utc: "2026-12-30T09:00Z" }, expectedVersion: 1 });
       assert.equal(staleUpdate.status, 409, "A stale booking version must fail closed.");
@@ -408,7 +408,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal(invoice.json["operation_state"], "SERVER_ACCEPTED");
       const invoiceData = invoice.json["data"] as Record<string, unknown>;
       assert.equal(invoiceData["status"], "draft");
-      assert.equal(invoiceData["grand_total_minor"], "14000");
+      assert.equal(invoiceData["grand_total_minor"], "10000");
       const invoiceId = String(invoice.json["resource_id"]);
       const linked = await db.adminExec.query<{ sales_invoice_id: string; status: string; version: string }>(
         "SELECT sales_invoice_id,status,version::text AS version FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
@@ -575,6 +575,40 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal(foreignList.status, 200);
       const foreignJson = await foreignList.json() as { data: { items: unknown[] } };
       assert.equal(foreignJson.data.items.length, 0);
+
+      // Snapshot stability and booking resource optimistic concurrency.
+      const stableResource = await signedCommand({ app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...resourcePayload, resource_code: "ROOM-STABLE" } });
+      assert.equal(stableResource.status, 201);
+      const stableResourceId = String(stableResource.json["resource_id"]);
+      const stableResourcePath = `${resourcePath}/${stableResourceId}`;
+      const stableBooking = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, booking_resource_id: stableResourceId, starts_at_utc: "2027-01-05T10:00Z", ends_at_utc: "2027-01-05T11:00Z", status: "tentative" } });
+      assert.equal(stableBooking.status, 201);
+      const stablePath = `/api/v1/entities/${world.aeA}/bookings/${String(stableBooking.json["resource_id"])}`;
+      const missingVersion = await signedCommand({ app, method: "PATCH", path: stableResourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { slot_rate_minor: "9000" } });
+      assert.equal(missingVersion.status, 422);
+      const priceChange = await signedCommand({ app, method: "PATCH", path: stableResourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { slot_rate_minor: "9000" }, expectedVersion: 1 });
+      assert.equal(priceChange.status, 200);
+      assert.equal((priceChange.json["data"] as Record<string, unknown>)["version"], 2);
+      const staleResource = await signedCommand({ app, method: "PATCH", path: stableResourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { slot_rate_minor: "1" }, expectedVersion: 1 });
+      assert.equal(staleResource.status, 409);
+      const staleDeactivate = await signedCommand({ app, method: "POST", path: `${stableResourcePath}/deactivate`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 1 });
+      assert.equal(staleDeactivate.status, 409);
+      const deactivated = await signedCommand({ app, method: "POST", path: `${stableResourcePath}/deactivate`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 2 });
+      assert.equal(deactivated.status, 200);
+      const confirmed = await signedCommand({ app, method: "PATCH", path: stablePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { status: "confirmed" }, expectedVersion: 1 });
+      assert.equal(confirmed.status, 200);
+      assert.equal((confirmed.json["data"] as Record<string, unknown>)["price_rate_minor"], "10000");
+      assert.equal((confirmed.json["data"] as Record<string, unknown>)["total_minor"], "10000");
+      // The web client sends the unchanged resource with a time change; offsets compare as instants (13:00+03:00 = 10:00Z).
+      const moved = await signedCommand({ app, method: "PATCH", path: stablePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { booking_resource_id: stableResourceId, starts_at_utc: "2027-01-05T13:00+03:00", ends_at_utc: "2027-01-05T15:00+03:00" }, expectedVersion: 2 });
+      assert.equal(moved.status, 200);
+      assert.equal((moved.json["data"] as Record<string, unknown>)["price_rate_minor"], "10000");
+      assert.equal((moved.json["data"] as Record<string, unknown>)["total_minor"], "20000");
+      const switched = await signedCommand({ app, method: "PATCH", path: stablePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { booking_resource_id: resourceId }, expectedVersion: 3 });
+      assert.equal(switched.status, 200);
+      assert.equal((switched.json["data"] as Record<string, unknown>)["price_rate_minor"], "7000");
+      assert.equal((switched.json["data"] as Record<string, unknown>)["price_slot_minutes"], 30);
+      assert.equal((switched.json["data"] as Record<string, unknown>)["total_minor"], "28000");
 
       const reconciliation = await db.adminExec.query<{ variance: string }>(
         `SELECT COALESCE(SUM(ABS(variance_minor)),0)::text AS variance FROM public.v_reconciliation_ar

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient } from "../src/api/mizanApiClient";
-import { BookingsWorkspaceView } from "../src/components/e4/BookingsWorkspaceView";
+import { BookingsWorkspaceView, BookingUpdateGate } from "../src/components/e4/BookingsWorkspaceView";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
 const AE_ID = "00000000-0000-4000-8000-000000000201";
@@ -47,3 +47,18 @@ test("M44 bookings workspace renders bilingual online-only and role-gated resour
   assert.ok(offline.includes('data-testid="m44-online-only"'));
 });
 
+test("M44 resource writes carry expected_version and edit controls require booking.update", async () => {
+  const bodies: string[] = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    bodies.push(typeof init?.body === "string" ? init.body : "");
+    return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const client = new MizanWebApiClient({ baseUrl: "https://api.mizan.test", bearerToken: "token", allowedOrigins: ["https://api.mizan.test"], isOnline: () => true, fetchImpl: mockFetch });
+  await client.updateBookingResource(AE_ID, "resource-id", { name: "Room" }, 3, "resource-update-1");
+  await client.deactivateBookingResource(AE_ID, "resource-id", 4, "resource-deactivate-1");
+  assert.equal(JSON.parse(bodies[0] ?? "{}").expected_version, 3);
+  assert.equal(JSON.parse(bodies[1] ?? "{}").expected_version, 4);
+  const control = React.createElement("button", null, "Confirm");
+  assert.equal(renderToStaticMarkup(React.createElement(BookingUpdateGate, { allowed: false }, control)), "");
+  assert.equal(renderToStaticMarkup(React.createElement(BookingUpdateGate, { allowed: true }, control)), "<button>Confirm</button>");
+});

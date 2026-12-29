@@ -64,7 +64,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_currencies_ae_code
 ALTER TABLE public.booking_resources
   ADD COLUMN IF NOT EXISTS slot_minutes INTEGER NOT NULL DEFAULT 60,
   ADD COLUMN IF NOT EXISTS tax_rate_id UUID NULL,
-  ADD COLUMN IF NOT EXISTS tax_category TEXT NULL DEFAULT 'exempt';
+  ADD COLUMN IF NOT EXISTS tax_category TEXT NULL DEFAULT 'exempt',
+  ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
 
 ALTER TABLE public.booking_resources
   DROP CONSTRAINT IF EXISTS chk_booking_resources_slot_minutes,

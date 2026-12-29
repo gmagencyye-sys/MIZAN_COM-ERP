@@ -329,6 +329,7 @@ export interface M44BookingResource {
   readonly tax_rate_id: string | null;
   readonly tax_category: "exempt" | "zero_rated" | "out_of_scope" | null;
   readonly is_active: boolean;
+  readonly version: number;
 }
 export interface M44Booking {
   readonly id: string;
@@ -3750,13 +3751,13 @@ export class MizanWebApiClient {
     readonly name?: string; readonly currency_code?: string; readonly slot_rate_minor?: string;
     readonly slot_minutes?: number; readonly tax_rate_id?: string | null;
     readonly tax_category?: "exempt" | "zero_rated" | "out_of_scope" | null;
-  }, idempotencyKey?: string) {
+  }, expectedVersion: number, idempotencyKey?: string) {
     return this.requestJson<M44BookingResource>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources/${encodeURIComponent(resourceId)}`,
-      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
   }
-  deactivateBookingResource(aeId: string, resourceId: string, idempotencyKey?: string) {
+  deactivateBookingResource(aeId: string, resourceId: string, expectedVersion: number, idempotencyKey?: string) {
     return this.requestJson<M44BookingResource>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources/${encodeURIComponent(resourceId)}/deactivate`,
-      { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true });
+      { accountingEntityId: aeId, payload: {}, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
   }
   listBookings(aeId: string, params: { readonly from_utc?: string; readonly to_utc?: string } = {}) {
     const q = new URLSearchParams();
