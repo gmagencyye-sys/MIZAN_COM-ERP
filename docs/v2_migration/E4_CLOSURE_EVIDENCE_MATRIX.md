@@ -392,4 +392,4 @@ The PR-head and main-push runs were independently retrieved from GitHub Actions;
 | Chromium | Independent M43 BOM and operator create→release→complete path; owner/operator cost projection checks | E2E added; exact-head CI proof pending |
 | Android | No app/** or Room v8 changes permitted | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
 
-Current PR #29 branch HEAD at this documentation point: `0eaf53cffd5a45577036110c480a167a82d375d1`. No CI run ID is recorded as final evidence here: only a run completed on the exact final PR HEAD can support RELEASE_READY. M43 remains NOT CLOSED until PG16/17, Web, OpenAPI parity, reconciliation, RBAC/Audit and Chromium E2E all pass on the same exact HEAD.
+PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned in this evidence entry because implementation commits continue during the initial build. No CI run ID is recorded as final evidence here: only a run completed on the exact final PR HEAD can support RELEASE_READY. M43 remains NOT CLOSED until PG16/17, Web, OpenAPI parity, reconciliation, RBAC/Audit and Chromium E2E all pass on the same exact HEAD.
