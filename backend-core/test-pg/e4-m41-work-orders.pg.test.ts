@@ -259,7 +259,7 @@ async function seedM41World(adminExec: SqlExecutor) {
 }
 
 describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL + REST)", () => {
-  it("applies the complete 36-migration chain idempotently, updates M41 registry, preserves 152 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
+  it("applies the complete 37-migration chain idempotently, updates M41 registry, preserves 152 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
     const db = await createIsolatedDb("mig31");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
@@ -449,7 +449,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       const sideEffectsBefore = sideEffectsBeforeResult.rows[0];
       assert.ok(sideEffectsBefore, "Before counts must be captured before M41 starts");
 
-      // 3. Operator creates WO-001 (cost fields redacted to null for operator!)
+      // 3. Operator is denied a non-zero estimate; owner creates WO-001 for field execution by operator.
       const createIdem = `idem-create-${randomUUID()}`;
       const createPayload = {
         work_order_number: "WO-2026-001",
