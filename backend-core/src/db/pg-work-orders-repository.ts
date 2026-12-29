@@ -371,9 +371,11 @@ export function createPgWorkOrdersPersistencePort(
               bucket.estimated = assertInt64Range(
                 bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
               );
-              bucket.actual = assertInt64Range(
-                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
-              );
+              if (row.actual_cost_minor !== null) {
+                bucket.actual = assertInt64Range(
+                  bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+                );
+              }
             }
             ongoingByCurrency.set(row.currency_code, bucket);
           } else if (row.status === "cancelled" && row.actual_cost_minor !== null) {
