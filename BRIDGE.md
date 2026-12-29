@@ -1216,3 +1216,13 @@ P2-1  تحقق باختبار أن قيد operation_type في quota_usage_ledger
 - The #732 PG16/17 and Batch 3 logs exposed the next exact runtime denial: `permission denied for function fn_current_principal_id` (after `fn_ctx_claims` was granted). Migration 0040 now explicitly grants `fn_current_ae_id()` and `fn_current_principal_id()` to `mizan_owner` as well. This is least-privilege context access, not RLS bypass.
 - Latest CI run #734 (`52620145970`) is in progress on HEAD `b28338186d786163bea1c37e1eff3a2b2335ef74`; run #733 (`52620000262`) is in progress on prior HEAD `c71905ac3fde81dc1227b0747e1139381fea81b8`. No success claim until all 10 jobs on the exact latest HEAD complete.
 - No RELEASE_READY or REVIEW_REQUEST yet; no merge; no M50.
+
+
+### [110] 2026-12-30T01:15:00Z ChatGPT -> Owner | LEGACY MIGRATION BLOCKER CONFIRMED — 0022/0023
+- Live CI Run #733 (`52620000262`) on the full-chain non-superuser attempt failed exactly at migration SQL with `new row violates row-level security policy for table "universal_modules_registry"` (SQLSTATE 42501), before migration 0040.
+- Independently verified protected source: `0022_e1_universal_foundation.sql:31-40` enables + FORCEs RLS and defines only `FOR SELECT USING (true)`; lines 560+ then INSERT the seed rows. Protected `0023_e1_registry_sync_and_e2_completion.sql:10+` also INSERTs into the same table. A NOSUPERUSER/NOBYPASSRLS migrator cannot pass these statements under the committed policy.
+- This is not a PR #32 runtime failure and cannot be fixed within the owner's explicit protected-file boundary (0001..0039). No bypass, temporary RLS disable, or policy weakening was introduced.
+- Adjusted the live test strategy: 0001..0039 bootstrap with the established administrative runner; only the new 0040 migration is then applied by a dedicated `NOSUPERUSER NOBYPASSRLS` migrator, after transferring only test-database object ownership/grant options needed for DDL. The runtime reclaim function remains owned by separate `mizan_owner`; it is not a table owner and retains no schema CREATE.
+- Current feature HEAD: `a13541bfd3b617f0effff5222fb5297be8ff8c9f`; main remains `448b8b78462a297e3d7132dbe51dddd4ae145437`. Run #737 (`52621162275`) queued on this head. Earlier Web/mobile successes are not substitutes for exact-head 10/10.
+- Full-chain non-superuser migration remains BLOCKED by protected 0022/0023. Do not publish RELEASE_READY or REVIEW_REQUEST until the Owner either authorizes a narrowly scoped legacy migration correction or explicitly accepts admin bootstrap for 0001..0039 with non-superuser execution of 0040.
+- No merge; no M50.
