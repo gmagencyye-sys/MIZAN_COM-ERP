@@ -296,10 +296,11 @@ async function main() {
     assert.equal(appliedMigrations[30]?.filename, "0031_e4_m41_work_orders_maintenance.sql");
     assert.equal(appliedMigrations[31]?.filename, "0032_e4_m42_bom_hardening.sql");
 
-    // Provision THREE distinct Firebase Auth Emulator users:
+    // Provision FOUR distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
     //   Admin Maker  = admin      (has approval.approve, creates M45 approval -> 409 SELF_APPROVAL_FORBIDDEN proof)
     //   Checker      = owner      (creates bank/cash accounts, approves/reviews/reopens/locks/annual-closes)
+    //   Operator    = operator  (completes M41 field work without financial-cost access)
     const suffix = randomBytes(3).toString("hex");
     const makerEmail = `maker.b3.${suffix}@mizan.test`;
     const adminMakerEmail = `adminmaker.b3.${suffix}@mizan.test`;
