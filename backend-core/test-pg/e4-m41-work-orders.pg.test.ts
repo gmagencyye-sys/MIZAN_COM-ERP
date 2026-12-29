@@ -625,6 +625,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         .work_order;
       assert.equal(ownerWo1["estimated_cost_minor"], "12000");
       assert.equal(ownerWo1["actual_cost_minor"], "13500");
+      assert.equal(ownerWo1["actual_cost_recorded"], true);
       assert.equal(ownerWo1["cost_variance_minor"], "1500");
 
       // M41 lifecycle must not create accounting, inventory movement or M28 cash payment rows.
@@ -647,6 +648,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         .work_order;
       assert.equal(viewWo1["estimated_cost_minor"], null);
       assert.equal(viewWo1["actual_cost_minor"], null);
+      assert.equal(viewWo1["actual_cost_recorded"], true, "non-sensitive recorded flag distinguishes hidden amounts from pending pricing");
       assert.equal(viewWo1["cost_variance_minor"], null);
 
       // 5. Completed row immutability: REST PATCH -> 409, SQL UPDATE & DELETE blocked
