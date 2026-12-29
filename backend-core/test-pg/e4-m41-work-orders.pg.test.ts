@@ -1023,7 +1023,10 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         payload: { completion_notes: "Keep prior actual." },
       });
       assert.equal(preserveComplete.status, 200);
-      assert.equal((preserveComplete.json["data"] as { work_order: Record<string, unknown> }).work_order["actual_cost_minor"], "500");
+      const preservedAfterComplete = await db.adminExec.query<{ actual_cost_minor: string }>(
+        `SELECT actual_cost_minor::text FROM public.work_orders WHERE id = $1`, [preserveId]
+      );
+      assert.equal(preservedAfterComplete.rows[0]?.actual_cost_minor, "500");
 
       const preserveCancelCreate = await sendSignedCommand({
         app, method: "POST", aeId: w.aeA, subPath: "/work-orders", token: "tok-m41-owner-a",
