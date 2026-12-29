@@ -474,6 +474,11 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         payload: { ...createPayload, work_order_number: "WO-2026-OP-COST-REJECT" },
       });
       assert.equal(operatorCostCreate.status, 403, "operator cannot create a non-zero estimated cost without report.cost_margin.read");
+      const deniedCreateCount = await db.adminExec.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM public.work_orders WHERE accounting_entity_id = $1 AND work_order_number = 'WO-2026-OP-COST-REJECT'`,
+        [w.aeA]
+      );
+      assert.equal(deniedCreateCount.rows[0]?.cnt, "0", "403 create must not write a work order");
 
       const createRes = await sendSignedCommand({
         app,
