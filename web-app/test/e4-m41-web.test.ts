@@ -237,6 +237,8 @@ test("renders BigInt cost summary totals and an explicit restricted state withou
   for (const field of ["total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"]) assert.ok(source.includes(field));
   assert.ok(source.includes("formatMinorBigInt(BigInt(value)"));
   assert.ok(source.includes("!canReadCosts ?"));
+  assert.ok(source.includes('actualCostMinor: ""'), "field completion must not prefill synthetic zero actuals");
+  assert.ok(source.includes('canReadCosts && completionCostMinor.trim() ? { actual_cost_minor: completionCostMinor.trim() } : {}'), "actual cost must be omitted when field completion leaves it blank");
   assert.equal(/\bNumber\s*\(/.test(source), false);
   const viewer = renderToStaticMarkup(React.createElement(WorkOrdersView, { locale: "en", dict: getDictionary("en"), isOnline: false, tenantContext, entityContext: makeEntityContext(["work_order.read"]), apiClient: new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => false, fetchImpl: async () => new Response("{}", { status: 200 }) }) }));
   assert.match(viewer, /data-testid="m41-cost-estimated-total"/);
