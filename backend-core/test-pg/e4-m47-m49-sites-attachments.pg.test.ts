@@ -224,7 +224,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         409,
         "an open work order must block site deactivation"
       );
-      await db.adminExec.query("DELETE FROM public.work_orders WHERE id=$1", [workOrderId]);
+      await db.adminExec.query("UPDATE public.work_orders SET status='cancelled' WHERE id=$1", [workOrderId]);
 
       const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1);
       assert.equal(off.status, 200, JSON.stringify(off.json));
