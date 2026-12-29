@@ -303,6 +303,8 @@ GRANT CREATE ON SCHEMA public TO mizan_owner;
 ALTER FUNCTION public.fn_m49_reclaim_attachment(UUID) OWNER TO mizan_owner;
 REVOKE CREATE ON SCHEMA public FROM mizan_owner;
 GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO mizan_owner;
+GRANT EXECUTE ON FUNCTION public.fn_current_ae_id() TO mizan_owner;
+GRANT EXECUTE ON FUNCTION public.fn_current_principal_id() TO mizan_owner;
 GRANT SELECT ON public.accounting_entity_memberships,
                 public.document_attachments,
                 public.entity_quotas,

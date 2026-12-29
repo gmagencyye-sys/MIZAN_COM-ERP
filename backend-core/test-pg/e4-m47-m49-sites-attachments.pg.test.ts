@@ -188,6 +188,11 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(reclaimOwner.rows[0]?.role_name, "mizan_owner");
       assert.equal(reclaimOwner.rows[0]?.rolsuper, false);
       assert.equal(reclaimOwner.rows[0]?.rolbypassrls, false);
+      const ownerSchemaPrivileges = await db.adminExec.query<{ can_create: boolean; can_usage: boolean }>(
+        "SELECT has_schema_privilege('mizan_owner', 'public', 'CREATE') AS can_create, has_schema_privilege('mizan_owner', 'public', 'USAGE') AS can_usage"
+      );
+      assert.equal(ownerSchemaPrivileges.rows[0]?.can_create, false, "mizan_owner must not retain CREATE on public");
+      assert.equal(ownerSchemaPrivileges.rows[0]?.can_usage, true);
 
       const w = await seed(db.adminExec);
       const storage = createInMemoryPrivateMediaStorage();
