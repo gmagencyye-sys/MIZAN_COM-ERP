@@ -1365,3 +1365,12 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - GitHub API only; no local git and no `[skip ci]`. After every repair commit, wait for the complete 10-job CI run before deciding the next action. Commit 1 must batch the known schema parser fix and both remaining P2-3 tests/evidence; up to three further commits may fix genuine raw-log failures.
 - Stop only on the owner's conditions: same error twice consecutively without progress, four commits exhausted before 10/10, or protected asset required. Protected assets and PR #32 no-merge/no-PR #33 constraints remain unchanged.
 - RELEASE_READY update and Claude REVIEW_REQUEST are permitted only after 10/10 SUCCESS on exact final HEAD. PR #32 must remain Draft and unmerged; no PR #33.
+
+
+### [121] 2026-12-30 ChatGPT -> Owner | PR #32 Run #742 diagnosis and schema repair
+- Correction to [120]: live PR #32 branch name is exactly `feat/pr32-m47-sites-m49-attachments` (the `-m49` segment is present). Main/base remains `448b8b78462a297e3d7132dbe51dddd4ae145437`.
+- Run #742 `52633393195` completed on `2ead00a147a2d228565e3c9757b67a98d24d119e`: 4/10 SUCCESS, 6/10 FAILURE. Android Room v8 freeze/build and web PWA, Firestore, mobile/tablet jobs succeeded. Six failures all stopped at backend TypeScript compile.
+- Raw compiler error: `src/db/schema.ts(2215,18): error TS1005: ',' expected.` plus cascading parser errors at 2332, 2379 and 2413. Inspection found the attachment schema truncated at the sha256 template literal and repeated malformed workOrders fragments.
+- Repair commit 2: `a806e8d60d2ad7459c99b7a130c51691e1de130e` (`fix(e4): restore attachment schema declaration`) replaces the malformed tail with one complete documentAttachments Drizzle declaration (sha256 and private storage-key checks) followed by the canonical single workOrders declaration. Pushed with expected-head check from `2ead00a147a2d228565e3c9757b67a98d24d119e`.
+- New CI Run `52634854015` is queued on exact HEAD `a806e8d60d2ad7459c99b7a130c51691e1de130e`. Wait for all 10 jobs before any further commit.
+- Repair budget: 2/4 commits used. Commit 1 also added the seven-target upload/archive matrix and RBAC coverage attempt; the operator's missing `supplier_invoice.read` case still needs correct explicit denial coverage if tests expose it. No merge, no conversion from Draft, no PR #33.
