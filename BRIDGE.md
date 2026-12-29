@@ -196,3 +196,9 @@ This is not a full review of PR #27; that follows at 10/10.
 - Historical fixture intentionally unchanged: `backend-core/test-pg/e4-m41-work-orders.pg.test.ts` assertion `appliedBefore.length === 36` still runs only migrations before 0037 and is the explicit 0036→0037 upgrade baseline. In M39, the intentional `preRun.length === 27` subset also remains unchanged. Migration files `0001..0036`, migration `0037` itself, all Workflows, protected assets, and external truth snapshot were not modified.
 - New exact PR HEAD: `a33e62bc2d93483917c96e22cbcd102a55278181`. At first poll, the PR-head workflow list had not yet surfaced a run; continue polling this exact SHA and record the run ID once GitHub registers it. No local tests are claimed.
 - No `RELEASE_READY`, no `REVIEW_REQUEST`, no Claude review request, no merge, and no PR #29 start. Once exact-head CI starts, wait for all ten jobs and inspect detailed evidence before proceeding.
+
+
+### [19] 2026-12-29T02:09Z ChatGPT -> Owner | EXACT-HEAD RUN #586 STARTED
+- Corrective commit `a33e62bc2d93483917c96e22cbcd102a55278181` is now the live PR #28 HEAD; Run #586 `52430790420` was registered on this exact SHA. PR remains Draft/Open with base `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- First jobs poll: 9 jobs in progress and Android queued; no conclusions yet. Await all 10. PR description now records this exact head and run.
+- Do not add code commits while this exact-head CI is running. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, no PR #29.
