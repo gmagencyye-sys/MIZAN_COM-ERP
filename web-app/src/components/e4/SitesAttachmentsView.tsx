@@ -38,6 +38,14 @@ const bytesLabel = (raw: string, isAr: boolean) => {
   }
 };
 
+export function getAttachmentActionVisibility(permissions: ReadonlySet<string>, actorRoleCode: string | null, status: M49AttachmentRecord["status"]) {
+  return {
+    canDownload: permissions.has("attachment.read") && status !== "purged",
+    canArchive: permissions.has("attachment.delete") && status === "active",
+    canPurge: permissions.has("attachment.delete") && (actorRoleCode === "owner" || actorRoleCode === "admin") && status === "archived",
+  };
+}
+
 const statusLabel = (status: M49AttachmentRecord["status"], isAr: boolean) => {
   const values = {
     active: ["نشط", "Active"],
@@ -64,8 +72,6 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
   const canDeactivateSite = hasPerm("site.deactivate");
   const canReadAttachments = hasPerm("attachment.read");
   const canUploadAttachments = hasPerm("attachment.upload");
-  const canDeleteAttachments = hasPerm("attachment.delete");
-  const isOwnerAdmin = tenantContext.actorRoleCode === "owner" || tenantContext.actorRoleCode === "admin";
   const targetOptions = useMemo(() => TARGETS.filter((item) => hasPerm(item.permission)), [hasPerm]);
 
   const [sites, setSites] = useState<M47SiteRecord[]>([]);
@@ -293,19 +299,22 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
             </form>
           )}
           <div className="space-y-2">
-            {attachments.map((attachment) => (
-              <article key={attachment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-800 p-3" data-testid={`m49-attachment-${attachment.id}`}>
-                <div className="min-w-0">
-                  <p className="font-semibold text-sm text-slate-900 dark:text-white break-all">{attachment.file_name}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{attachment.target_table} · {bytesLabel(attachment.size_bytes, isAr)} · {statusLabel(attachment.status, isAr)}</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {attachment.status !== "purged" && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void download(attachment)}>{isAr ? "تنزيل" : "Download"}</button>}
-                  {canDeleteAttachments && attachment.status === "active" && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void archive(attachment)}>{isAr ? "أرشفة" : "Archive"}</button>}
-                  {canDeleteAttachments && isOwnerAdmin && attachment.status === "archived" && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{isAr ? "إتلاف نهائي" : "Purge"}</button>}
-                </div>
-              </article>
-            ))}
+            {attachments.map((attachment) => {
+              const actions = getAttachmentActionVisibility(permissions, tenantContext.actorRoleCode, attachment.status);
+              return (
+                <article key={attachment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-800 p-3" data-testid={`m49-attachment-${attachment.id}`}>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-slate-900 dark:text-white break-all">{attachment.file_name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{attachment.target_table} · {bytesLabel(attachment.size_bytes, isAr)} · {statusLabel(attachment.status, isAr)}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {actions.canDownload && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void download(attachment)}>{isAr ? "تنزيل" : "Download"}</button>}
+                    {actions.canArchive && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void archive(attachment)}>{isAr ? "أرشفة" : "Archive"}</button>}
+                    {actions.canPurge && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{isAr ? "إتلاف نهائي" : "Purge"}</button>}
+                  </div>
+                </article>
+              );
+            })}
             {attachments.length === 0 && <p className="py-4 text-center text-sm text-slate-500">{isAr ? "لا توجد مرفقات متاحة." : "No attachments available."}</p>}
           </div>
         </section>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient, type EntityContextData } from "../src/api/mizanApiClient";
-import { SitesAttachmentsView } from "../src/components/e4/SitesAttachmentsView";
+import { getAttachmentActionVisibility, SitesAttachmentsView } from "../src/components/e4/SitesAttachmentsView";
 import { WEB_UNIVERSAL_60_MODULES } from "../src/domain/modulesCatalog";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
@@ -62,8 +62,10 @@ test("M47/M49 offline state fails closed and disables all mutations", () => {
     locale: "ar", isOnline: false, tenantContext: tenant, entityContext: entity(ownerPermissions), apiClient: api,
   }));
   assert.match(markup, /متاحة عبر الإنترنت فقط/);
-  assert.match(markup, /data-testid="m47-create-site"[^>]*disabled/);
-  assert.match(markup, /data-testid="m49-upload"[^>]*disabled/);
+  const createButton = markup.match(/<button[^>]*data-testid="m47-create-site"[^>]*>/)?.[0] ?? "";
+  const uploadButton = markup.match(/<button[^>]*data-testid="m49-upload"[^>]*>/)?.[0] ?? "";
+  assert.match(createButton, /disabled/);
+  assert.match(uploadButton, /disabled/);
   assert.equal(markup.includes("localStorage"), false);
   assert.equal(markup.includes("indexedDB"), false);
 });
@@ -76,4 +78,14 @@ test("D8 keeps M47 and M49 implemented in the Web universal registry", () => {
   assert.equal(m47?.requiredReadPermission, "site.read");
   assert.equal(m49?.isImplemented, true);
   assert.equal(m49?.requiredReadPermission, "attachment.read");
+});
+
+
+test("M49 action visibility requires attachment.delete and owner/admin for purge", () => {
+  const viewer = getAttachmentActionVisibility(new Set(["attachment.read"]), "viewer", "active");
+  assert.deepEqual(viewer, { canDownload: true, canArchive: false, canPurge: false });
+  const operator = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "operator", "archived");
+  assert.deepEqual(operator, { canDownload: true, canArchive: false, canPurge: false });
+  const owner = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "owner", "archived");
+  assert.deepEqual(owner, { canDownload: true, canArchive: false, canPurge: true });
 });
