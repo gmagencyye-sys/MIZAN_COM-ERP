@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { computeTaxMinor } from "../accounting/money-engine.js";
-import type { CreateBookingPayload, CreateBookingResourcePayload, UpdateBookingPayload, UpdateBookingResourcePayload, BookingCancelPayload, CreateBookingDraftInvoicePayload } from "../contracts/m44-bookings-schemas.js";
+
 import {
   computeBudgetVarianceMetrics,
   getAccountActualSign,
@@ -254,7 +254,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
           party_id:String(booking["party_link_id"]),fiscal_period_id:period.rows[0].id,
           issue_date:issueDate,due_date:payload.due_date,currency_code:currency,exchange_rate:exchangeRate,
           notes:payload.notes??`Draft invoice for booking ${bookingId}`,
-          lines:[{description:`Booking ${bookingId}`,quantity_scaled:String(booking["billable_slots"]),unit_scale:0,unit_price_minor:String(booking["price_rate_minor"]),tax_category:taxCategory}],
+          lines:[{description:`Booking ${bookingId}`,quantity_scaled:String(booking["billable_slots"]),unit_scale:0,unit_price_minor:String(booking["price_rate_minor"]),...(rateId?{tax_rate_id:rateId}:{tax_category:taxCategory})}],
         };
         const invoiceKey=`booking-invoice-${createHash("sha256").update(idempotencyKey).digest("hex").slice(0,40)}`;
         const invoice=await insertDraftSalesInvoiceInTx(tx,{ctx,commandId,executionMode:"SERVER_ACCEPTED",idempotencyKey:invoiceKey,requestHash,payload:invoicePayload,nowUtcIso,meta,taxSnapshotOverride:{taxRateId:rateId,taxCategory,rateBps:Number(booking["tax_rate_bps_snapshot"])}});

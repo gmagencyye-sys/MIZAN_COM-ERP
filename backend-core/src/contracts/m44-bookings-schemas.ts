@@ -62,7 +62,7 @@ export const BookingCancelPayloadSchema = z.strictObject({
 export type BookingCancelPayload = z.infer<typeof BookingCancelPayloadSchema>;
 
 export const CreateBookingDraftInvoicePayloadSchema = z.strictObject({
-  due_date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/, "due_date must be an ISO calendar date."),
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "due_date must be an ISO calendar date."),
   notes: z.string().trim().max(1000).optional(),
 });
 export type CreateBookingDraftInvoicePayload = z.infer<typeof CreateBookingDraftInvoicePayloadSchema>;

@@ -28,16 +28,18 @@ import {
   SubledgerReconciliationReportSchema,
   type SubledgerReconciliationReport,
 } from "../contracts/v1-module-schemas.js";
-import { MizanApiError } from "../contracts/error-catalog.js";
+import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { AllowedImageMimeType } from "../security/media-validator.js";
 import { projectSensitiveFields, type RoleCode } from "../security/permissions.js";
-import type { ActivePrincipalRecord, LiveMembershipRecord, MembershipStore } from "../security/trusted-context.js";
+import type { ActivePrincipalRecord, LiveMembershipRecord, MembershipStore, TrustedRequestContext } from "../security/trusted-context.js";
 import type { SqlExecutor, SqlQueryResult } from "./pg-migrator.js";
 import {
   assertIdempotencyActorMatches,
   extractActorPrincipalIdFromBody,
   formatDocumentNumber,
   type MizanPersistencePort,
+  type CreateSalesInvoicePayload,
+  type CommandExecutionResult,
   type StoredIdempotencyRecord,
   type StoredMediaAsset,
 } from "./persistence-port.js";
