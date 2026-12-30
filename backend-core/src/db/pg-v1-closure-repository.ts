@@ -2445,7 +2445,8 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
             const makerId = String(r["maker_user_id"]);
             const docMakerId = r["doc_maker_user_id"] ? String(r["doc_maker_user_id"]) : null;
             const docIsPending = Boolean(r["doc_is_pending"]);
-            const priorApprovers = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApproversRaw = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApprovers = priorApproversRaw.map((x) => ({ step_order: Number(x["step_order"]), user_id: String(x["user_id"] ?? ""), name: String(x["name"] ?? ""), status: String(x["status"] ?? "") }));
             const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const canDecide =
               effStatus === "pending" &&
@@ -2482,7 +2483,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
               chain_id: r["chain_id"] ? String(r["chain_id"]) : null,
               step_order: r["step_order"] === null || r["step_order"] === undefined ? undefined : Number(r["step_order"]),
               total_steps: r["total_steps"] === null || r["total_steps"] === undefined ? undefined : Number(r["total_steps"]),
-              required_role_code: requiredRole as "owner" | "admin" | null,
+              required_role_code: requiredRole as ApprovalInboxItem["required_role_code"],
               prior_approvers: priorApprovers,
             };
           });
@@ -2539,7 +2540,8 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
               snap?.workflowStatus ?? null
             );
             const makerId = String(r["maker_user_id"]);
-            const priorApprovers = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApproversRaw = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApprovers = priorApproversRaw.map((x) => ({ step_order: Number(x["step_order"]), user_id: String(x["user_id"] ?? ""), name: String(x["name"] ?? ""), status: String(x["status"] ?? "") }));
             const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const docPending = snap ? isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus) : false;
             return {
@@ -2778,7 +2780,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
             chain_id: chainId,
             step_order: 1,
             total_steps: totalSteps,
-            required_role_code: requiredRoleCode,
+            required_role_code: requiredRoleCode as ApprovalInboxItem["required_role_code"],
             prior_approvers: [],
           };
           const body = {
@@ -3484,7 +3486,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
             chain_id: pre.chainId,
             step_order: pre.stepOrder,
             total_steps: pre.totalSteps,
-            required_role_code: pre.requiredRoleCode,
+            required_role_code: pre.requiredRoleCode as ApprovalInboxItem["required_role_code"],
             prior_approvers: [],
           };
           const body = {

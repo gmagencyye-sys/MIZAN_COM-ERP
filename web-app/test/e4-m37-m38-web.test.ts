@@ -140,8 +140,8 @@ test("E4 Web M37/M38: quick jump and universal catalog flags remain in sync (50 
   assert.equal(m38?.isImplemented, true);
   assert.equal(m38?.requiredReadPermission, "payroll_run.read");
   assert.equal(m57?.isImplemented, true);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 55);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 5);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 56);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 4);
   assert.ok(searchQuickJumpItems("employees").some((item) => item.key === "ledger-employees"));
   assert.ok(searchQuickJumpItems("payroll").some((item) => item.key === "ledger-payroll"));
 });

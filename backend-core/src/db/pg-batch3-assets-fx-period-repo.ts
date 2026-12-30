@@ -618,8 +618,8 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, expenseId]
           );
           const exp = eRes.rows[0];
-          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
           if (!exp) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Expense claim not found.");
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(exp["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Expense claim version conflict.");
           }
@@ -2538,8 +2538,8 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, proposalId]
           );
           const prop = pRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"exchange_rate_proposal",documentId:proposalId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!prop) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Exchange rate proposal not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"exchange_rate_proposal",documentId:proposalId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (prop["status"] !== "pending") {
             throw new MizanApiError("CONFLICT", `Proposal is already '${String(prop["status"])}'.`);
           }

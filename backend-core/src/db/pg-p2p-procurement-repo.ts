@@ -697,8 +697,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, requestId]
           );
           const req = reqRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"remittance_change_request",documentId:requestId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!req) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Remittance change request not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"remittance_change_request",documentId:requestId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (String(req["status"]) !== "pending") {
             throw new MizanApiError("CONFLICT", "Remittance change request has already been reviewed.", {
               conflict_reason: "ALREADY_REVIEWED",
@@ -3508,8 +3508,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, invoiceId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_invoice",documentId:invoiceId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["grand_total_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Supplier invoice not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_invoice",documentId:invoiceId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["grand_total_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale supplier invoice version.", { conflict_reason: "VERSION_CONFLICT" });
           }
@@ -3614,8 +3614,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, invoiceId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_invoice",documentId:invoiceId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["grand_total_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Supplier invoice not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_invoice",documentId:invoiceId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["grand_total_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale supplier invoice version.", { conflict_reason: "VERSION_CONFLICT" });
           }
@@ -5421,8 +5421,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, paymentId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_payment",documentId:paymentId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["amount_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Supplier payment not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_payment",documentId:paymentId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["amount_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale supplier payment version.", { conflict_reason: "VERSION_CONFLICT" });
           }
@@ -5477,8 +5477,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, paymentId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_payment",documentId:paymentId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["amount_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Supplier payment not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"supplier_payment",documentId:paymentId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:String(cur["amount_minor"]),currencyCode:String(cur["currency_code"]),exchangeRate:cur["exchange_rate"]?String(cur["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale supplier payment version.", { conflict_reason: "VERSION_CONFLICT" });
           }

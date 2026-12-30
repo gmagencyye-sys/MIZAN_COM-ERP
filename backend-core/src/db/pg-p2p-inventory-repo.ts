@@ -326,8 +326,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             [aeId, transferId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"stock_transfer",documentId:transferId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Stock transfer not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"stock_transfer",documentId:transferId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale stock transfer version.", { conflict_reason: "VERSION_CONFLICT" });
           }
@@ -436,8 +436,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             [aeId, transferId]
           );
           const cur = curRes.rows[0];
-          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"stock_transfer",documentId:transferId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Stock transfer not found.");
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"stock_transfer",documentId:transferId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (expectedVersion !== undefined && Number(cur["version"]) !== expectedVersion) {
             throw new MizanApiError("CONFLICT", "Stale stock transfer version.", { conflict_reason: "VERSION_CONFLICT" });
           }

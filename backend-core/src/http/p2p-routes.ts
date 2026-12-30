@@ -1072,7 +1072,7 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "payment.post");
-    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"supplier_payment",documentId:paymentId});
+    await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"supplier_payment",documentId:paymentId});
     const port = requireP2pPort(persistence);
     const result = await port.postSupplierPayment({
       ctx,

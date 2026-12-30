@@ -447,7 +447,7 @@ export const ApprovalInboxItemSchema = z.object({
   workflow_id: z.string().uuid().nullable().optional(), chain_id: z.string().uuid().nullable().optional(),
   step_order: z.number().int().positive().nullable().optional(), total_steps: z.number().int().positive().nullable().optional(),
   required_role_code: z.enum(["owner", "admin"]).nullable().optional(),
-  prior_approvers: z.array(z.object({ user_id: z.string().uuid(), display_name: z.string(), step_order: z.number().int().positive(), decided_at_utc: z.string() })).optional(),
+  prior_approvers: z.array(z.object({ user_id: z.string().uuid(), name: z.string(), status: z.string(), step_order: z.number().int().positive() })).optional(),
 });
 
 export const ApprovalInboxListOutputSchema = z.object({

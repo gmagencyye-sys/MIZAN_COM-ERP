@@ -1,7 +1,7 @@
 import { MizanApiError } from "../contracts/error-catalog.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 export type M50FinalizationMarker = { readonly workflowId:string; readonly chainId:string; readonly stepOrder:number; readonly totalSteps:number; readonly documentType:string; readonly documentId:string };
-export async function assertM50DirectPathAllowedInTx(tx:SqlExecutor,p:{readonly aeId:string;readonly documentType:string;readonly documentId:string;readonly actorUserId:string;readonly marker?:M50FinalizationMarker;readonly amountMinor?:string|null;readonly currencyCode?:string|null;readonly exchangeRate?:string|null}):Promise<void>{
+export async function assertM50DirectPathAllowedInTx(tx:SqlExecutor,p:{readonly aeId:string;readonly documentType:string;readonly documentId:string;readonly actorUserId:string;readonly marker?:M50FinalizationMarker|undefined;readonly amountMinor?:string|null;readonly currencyCode?:string|null;readonly exchangeRate?:string|null}):Promise<void>{
  const tables:Record<string,string>={supplier_invoice:"supplier_invoices",supplier_payment:"payments",stock_transfer:"stock_transfers",expense_claim:"expenses",depreciation_run:"depreciation_runs",fx_revaluation:"fx_revaluation_batches",remittance_change_request:"supplier_remittance_change_requests",exchange_rate_proposal:"exchange_rate_proposals"};
  const entityTable=tables[p.documentType];if(!entityTable)throw new MizanApiError("VALIDATION_FAILED","Unsupported M50 document type.");
  const pending=await tx.query<{workflow_id:string|null}>(`SELECT workflow_id FROM public.approval_instances WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending' AND workflow_id IS NOT NULL LIMIT 1`,[p.aeId,entityTable,p.documentId]);
