@@ -71,7 +71,9 @@ ALTER TABLE public.approval_instances
   REFERENCES public.approval_workflows(accounting_entity_id, id),
   ADD CONSTRAINT chk_approval_instances_step_bounds
   CHECK (step_order >= 1 AND total_steps >= 1 AND step_order <= total_steps),
-  ADD CONSTRAINT chk_approval_instances_version CHECK (version >= 1);
+  ADD CONSTRAINT chk_approval_instances_version CHECK (version >= 1),
+  ADD CONSTRAINT chk_approval_instances_workflow_chain
+  CHECK (workflow_id IS NULL OR (chain_id IS NOT NULL AND required_role_code IS NOT NULL));
 
 DO $$
 BEGIN
@@ -140,28 +142,95 @@ CREATE TRIGGER trg_m50_reject_approval_workflow_delete
 BEFORE DELETE ON public.approval_workflows
 FOR EACH ROW EXECUTE FUNCTION public.fn_m50_reject_workflow_delete();
 
+-- Workflow rows are the trust source for document finalization. Identity comes only from the
+-- HMAC-signed context (fn_current_principal_id), which mizan_app cannot forge via set_config.
 CREATE OR REPLACE FUNCTION public.fn_m50_guard_resolved_approval_instance()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE v_actor uuid;
 BEGIN
-  IF OLD.status <> 'pending' THEN
-    RAISE EXCEPTION 'M50 resolved approval instances are immutable'
-      USING ERRCODE = '55000';
+  IF TG_OP <> 'INSERT' THEN
+    IF OLD.status <> 'pending' THEN
+      RAISE EXCEPTION 'M50 resolved approval instances are immutable' USING ERRCODE = '55000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+      IF OLD.workflow_id IS NOT NULL THEN
+        RAISE EXCEPTION 'M50 pending approval stages cannot be deleted' USING ERRCODE = '55000';
+      END IF;
+      RETURN OLD;
+    END IF;
+    IF (OLD.workflow_id IS NOT NULL OR NEW.workflow_id IS NOT NULL) AND
+       ROW(NEW.accounting_entity_id, NEW.entity_table, NEW.entity_id, NEW.maker_user_id, NEW.workflow_id,
+           NEW.chain_id, NEW.step_order, NEW.total_steps, NEW.required_role_code,
+           NEW.snapshot_amount_base_minor, NEW.snapshot_document_version)
+       IS DISTINCT FROM
+       ROW(OLD.accounting_entity_id, OLD.entity_table, OLD.entity_id, OLD.maker_user_id, OLD.workflow_id,
+           OLD.chain_id, OLD.step_order, OLD.total_steps, OLD.required_role_code,
+           OLD.snapshot_amount_base_minor, OLD.snapshot_document_version) THEN
+      RAISE EXCEPTION 'M50 approval stage identity is immutable' USING ERRCODE = '55000';
+    END IF;
   END IF;
-  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-  IF NEW.workflow_id IS NOT NULL AND NEW.status <> 'pending'
-     AND (NEW.checker_user_id IS NULL OR NEW.checker_user_id = NEW.maker_user_id) THEN
-    RAISE EXCEPTION 'M50 resolution requires a checker distinct from the maker'
-      USING ERRCODE = '23514';
+  IF NEW.workflow_id IS NULL THEN RETURN NEW; END IF;
+  v_actor := public.fn_current_principal_id();
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR NEW.checker_user_id IS NOT NULL THEN
+      RAISE EXCEPTION 'M50 approval stages must start pending' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.total_steps <> (SELECT count(*) FROM public.approval_steps s
+          WHERE s.accounting_entity_id = NEW.accounting_entity_id AND s.workflow_id = NEW.workflow_id)
+       OR NOT EXISTS (SELECT 1 FROM public.approval_steps s
+          WHERE s.accounting_entity_id = NEW.accounting_entity_id AND s.workflow_id = NEW.workflow_id
+            AND s.step_order = NEW.step_order AND s.required_role_code = NEW.required_role_code)
+       OR NOT EXISTS (SELECT 1 FROM public.approval_workflows w
+          WHERE w.accounting_entity_id = NEW.accounting_entity_id AND w.id = NEW.workflow_id
+            AND (NEW.step_order > 1 OR w.is_active)
+            AND w.document_kind = CASE NEW.entity_table
+              WHEN 'supplier_invoices' THEN 'supplier_invoice' WHEN 'payments' THEN 'supplier_payment'
+              WHEN 'stock_transfers' THEN 'stock_transfer' WHEN 'expenses' THEN 'expense_claim'
+              WHEN 'depreciation_runs' THEN 'depreciation_run' WHEN 'fx_revaluation_batches' THEN 'fx_revaluation'
+              WHEN 'supplier_remittance_change_requests' THEN 'remittance_change_request'
+              WHEN 'exchange_rate_proposals' THEN 'exchange_rate_proposal' END) THEN
+      RAISE EXCEPTION 'M50 approval stage does not match its workflow' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.step_order = 1 AND NEW.maker_user_id IS DISTINCT FROM v_actor THEN
+      RAISE EXCEPTION 'M50 maker must be the authenticated submitter' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.step_order > 1 AND NOT EXISTS (SELECT 1 FROM public.approval_instances p
+         WHERE p.accounting_entity_id = NEW.accounting_entity_id AND p.chain_id = NEW.chain_id
+           AND p.step_order = NEW.step_order - 1 AND p.status = 'approved' AND p.workflow_id = NEW.workflow_id
+           AND p.entity_table = NEW.entity_table AND p.entity_id = NEW.entity_id
+           AND p.maker_user_id = NEW.maker_user_id) THEN
+      RAISE EXCEPTION 'M50 next stage requires the previous stage approval' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status = 'pending' THEN RETURN NEW; END IF;
+  IF NEW.checker_user_id IS NULL OR NEW.checker_user_id = NEW.maker_user_id THEN
+    RAISE EXCEPTION 'M50 resolution requires a checker distinct from the maker' USING ERRCODE = '23514';
+  END IF;
+  IF NEW.checker_user_id IS DISTINCT FROM v_actor THEN
+    RAISE EXCEPTION 'M50 checker must be the authenticated principal' USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships m
+       WHERE m.accounting_entity_id = NEW.accounting_entity_id AND m.principal_id = v_actor
+         AND m.status = 'active' AND m.role_code = NEW.required_role_code) THEN
+    RAISE EXCEPTION 'M50 checker lacks the required stage role' USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.approval_instances p
+       WHERE p.accounting_entity_id = NEW.accounting_entity_id AND p.chain_id = NEW.chain_id
+         AND p.id <> NEW.id AND p.checker_user_id = v_actor) THEN
+    RAISE EXCEPTION 'M50 each stage requires a different approver' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END
 $$;
 
 CREATE TRIGGER trg_m50_immutable_resolved_approval_instance
-BEFORE UPDATE OR DELETE ON public.approval_instances
+BEFORE INSERT OR UPDATE OR DELETE ON public.approval_instances
 FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_resolved_approval_instance();
 
 REVOKE DELETE ON public.approval_workflows, public.approval_steps FROM mizan_app;
@@ -180,10 +249,13 @@ BEGIN
     WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
       AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL AND ai.status='pending') INTO v_pending;
   -- While a chain is pending, financial fields cannot change without a version bump.
-  IF v_pending AND (v_new->>'version') IS NOT DISTINCT FROM (v_old->>'version') AND
-     ROW(v_new->>'amount_minor', v_new->>'grand_total_minor', v_new->>'tax_minor', v_new->>'currency_code', v_new->>'exchange_rate')
-     IS DISTINCT FROM
-     ROW(v_old->>'amount_minor', v_old->>'grand_total_minor', v_old->>'tax_minor', v_old->>'currency_code', v_old->>'exchange_rate') THEN
+  IF v_pending AND (v_new->>'version') IS NOT DISTINCT FROM (v_old->>'version') AND EXISTS (
+       SELECT 1 FROM jsonb_each(v_new) n
+        WHERE (n.key LIKE '%\_minor' OR n.key LIKE '%\_scaled' OR n.key IN (
+                'currency_code','from_currency','to_currency','exchange_rate','proposed_rate','party_link_id',
+                'cash_account_id','bank_account_id','expense_account_id','from_warehouse_id','to_warehouse_id',
+                'proposed_bank_name','proposed_account_masked','proposed_iban_protected','proposed_beneficiary_name'))
+          AND n.value IS DISTINCT FROM v_old->n.key) THEN
     RAISE EXCEPTION 'M50 financial fields cannot change without a version bump while approval is pending' USING ERRCODE='23514';
   END IF;
   IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
@@ -198,7 +270,8 @@ BEGIN
        WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
          AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL
        GROUP BY ai.chain_id
-       HAVING count(*) FILTER (WHERE ai.status='approved') = max(ai.total_steps)) THEN
+       HAVING count(*) FILTER (WHERE ai.status='approved') = max(ai.total_steps)
+          AND count(*) = max(ai.total_steps) AND min(ai.total_steps) = max(ai.total_steps)) THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
   END IF;
   RETURN NEW;

@@ -2970,7 +2970,7 @@ async function main() {
     //   1) Accountant (lacks approval.approve) -> 403 FORBIDDEN (RBAC guard)
     //   2) Admin Maker (has approval.approve) submits approval_instances & attempts self-approve -> 409 SELF_APPROVAL_FORBIDDEN
     //   3) Checker (distinct Owner) approves via real Browser UI -> Reload Persistence -> PG verification
-    const rawSignedPost = async (idToken, subPath, payload) => {
+    const rawSignedPost = async (idToken, subPath, payload, wireBody = payload) => {
       const fullPath = `/api/v1/entities/${aeId}${subPath}`;
       const { requestHash } = hashMod.computeCanonicalRequestHash({
         method: "POST",
@@ -2986,7 +2986,7 @@ async function main() {
           "Idempotency-Key": `b3-e2e-m45-${randomUUID()}`,
           "X-Request-Hash": requestHash,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wireBody),
       });
       const json = await res.json().catch(() => ({}));
       return { status: res.status, json };
@@ -3176,11 +3176,15 @@ async function main() {
     assert.equal(m50InterimEffects.rows[0].postings, m50Before.rows[0].postings);
 
     // P0-2 direct review must fail even though the workflow is still active.
-    const m50DirectBypass = await rawSignedPost(adminMakerAuth.idToken, `/exchange-rate-proposals/${m50ProposalId}/review`, {
-      decision: "approved",
-      review_note: "Attempt direct P0-2 bypass",
+    const m50BypassPayload = { decision: "approved", review_note: "Attempt direct P0-2 bypass" };
+    const m50DirectBypass = await rawSignedPost(adminMakerAuth.idToken, `/exchange-rate-proposals/${m50ProposalId}/review`, m50BypassPayload, {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: m50BypassPayload,
     });
-    assert.equal(m50DirectBypass.status, 409);
+    assert.equal(m50DirectBypass.status, 409, JSON.stringify(m50DirectBypass.json));
+    assert.match(JSON.stringify(m50DirectBypass.json), /M50_DIRECT_PATH_BLOCKED/);
 
     // Deactivate for new requests and disable the feature flag; this must not release the existing chain.
     await syncPageToTab(checkerPage, "nav-governance");

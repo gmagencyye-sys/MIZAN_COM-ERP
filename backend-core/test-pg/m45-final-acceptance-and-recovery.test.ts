@@ -18,6 +18,7 @@ import { createMizanBackendApp } from "../src/http/app.js";
 import { withTenantAppTransaction } from "../src/db/pg-repository.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
+import { runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 
 /**
  * MIZAN ERP — M45 Final Acceptance, Partial-Failure Recovery & Concurrency Suite
@@ -1350,12 +1351,14 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
 
       // No pending row, only an approved final step: exercises the per-chain completeness check itself.
       const orphanDocId = await seedPendingDoc(t.db.adminExec, t.env, "expense_claim", "M50P01-ORPHAN");
+      await t.db.adminExec.query(`ALTER TABLE public.approval_instances DISABLE TRIGGER trg_m50_immutable_resolved_approval_instance`);
       await t.db.adminExec.query(
         `INSERT INTO public.approval_instances
          SELECT (jsonb_populate_record(NULL::public.approval_instances,
                   to_jsonb(a) || jsonb_build_object('id', $2::text, 'entity_id', $3::text, 'chain_id', $4::text, 'step_order', 2))).*
          FROM public.approval_instances a WHERE a.accounting_entity_id=$1 AND a.status='approved' LIMIT 1`,
         [t.env.aeA, randomUUID(), orphanDocId, randomUUID()]);
+      await t.db.adminExec.query(`ALTER TABLE public.approval_instances ENABLE TRIGGER trg_m50_immutable_resolved_approval_instance`);
       const orphan = await t.post(orphanDocId, "post-orphan");
       assert.equal(orphan.status, 409, JSON.stringify(orphan.json));
       assert.match(JSON.stringify(orphan.json), /M50_DIRECT_PATH_BLOCKED/);
@@ -1501,6 +1504,16 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     }
   });
 
+  // Runs raw SQL as mizan_app under the signed identity of one specific principal.
+  async function asPrincipal<T>(t: Awaited<ReturnType<typeof setupM50Expense>>, principalId: string, fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+    const uid = (await t.db.adminExec.query<{ uid: string }>(
+      `SELECT firebase_uid AS uid FROM public.principals WHERE id=$1`, [principalId])).rows[0]!.uid;
+    return runWithIdentity(() => {
+      setVerifiedIdentity({ firebaseUid: uid });
+      return withTenantAppTransaction(t.db.runner, t.env.aeA, fn);
+    });
+  }
+
   it("14) P1: the application role cannot forge a chain outcome with set_config or a single stage row", async () => {
     const t = await setupM50Expense("m50forge", 2);
     try {
@@ -1509,7 +1522,7 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
         `SELECT chain_id::text AS chain_id FROM public.approval_instances WHERE id=$1`, [String(first["id"])])).rows[0]!;
       for (const [guc, status] of [["mizan.m50_rejection_chain_id", "rejected"], ["mizan.m50_finalization_chain_id", "approved"]] as const) {
         await assert.rejects(
-          withTenantAppTransaction(t.db.runner, t.env.aeA, async (tx) => {
+          asPrincipal(t, t.env.checkerA, async (tx) => {
             await tx.query(`SELECT set_config($1,$2,true)`, [guc, row.chain_id]);
             await tx.query(`UPDATE public.expenses SET status=$2 WHERE id=$1::uuid`, [t.docId, status]);
           }),
@@ -1518,7 +1531,7 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       }
       // Marking only stage 1 approved must not unlock a two-stage document.
       await assert.rejects(
-        withTenantAppTransaction(t.db.runner, t.env.aeA, async (tx) => {
+        asPrincipal(t, t.env.checkerA, async (tx) => {
           await tx.query(`UPDATE public.approval_instances SET status='approved', checker_user_id=$2::uuid, decided_at_utc=now() WHERE id=$1`,
             [String(first["id"]), t.env.checkerA]);
           await tx.query(`UPDATE public.expenses SET status='approved' WHERE id=$1::uuid`, [t.docId]);
@@ -1556,4 +1569,70 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       await t.db.close();
     }
   });
+
+  for (const stages of [2, 3]) {
+    it(`16.${stages}) P1: one signed session cannot forge a ${stages}-stage chain as mizan_app`, async () => {
+      const t = await setupM50Expense(`m50full${stages}`, 1);
+      try {
+        await addWorkflow(t, "FULL-RATE", "exchange_rate_proposal", "0", 2);
+        if (stages === 3) {
+          await t.db.adminExec.query(`UPDATE public.accounting_entity_memberships SET role_code='admin'
+            WHERE accounting_entity_id=$1 AND principal_id=$2`, [t.env.aeA, t.env.viewerA]);
+          await addWorkflow(t, "FULL-EXP", "expense_claim", "1", 3);
+        } else {
+          await addWorkflow(t, "FULL-EXP", "expense_claim", "1", 2);
+        }
+        const first = await t.submit("tok-m45-owner-a");
+        const id = String(first["id"]);
+        const asApp = (sql: string, params: unknown[]) =>
+          asPrincipal(t, t.env.checkerA, (tx) => tx.query(sql, params));
+        const resolve = `UPDATE public.approval_instances SET status='approved', checker_user_id=$2::uuid, decided_at_utc=now() WHERE id=$1`;
+        // The signed identity of this session is the entity owner, never an arbitrary checker.
+        await assert.rejects(asApp(resolve, [id, t.env.checkerA2]), /authenticated principal/i);
+        await assert.rejects(asApp(
+          `INSERT INTO public.approval_instances SELECT (jsonb_populate_record(NULL::public.approval_instances,
+             to_jsonb(a) || jsonb_build_object('id', $2::text, 'step_order', 2, 'status', 'approved', 'checker_user_id', $3::text))).*
+           FROM public.approval_instances a WHERE a.id=$1`, [id, randomUUID(), t.env.checkerA2]), /must start pending/i);
+        await assert.rejects(asApp(`UPDATE public.approval_instances SET total_steps=1 WHERE id=$1`, [id]), /identity is immutable/i);
+        await assert.rejects(asApp(`UPDATE public.approval_instances SET workflow_id=NULL WHERE id=$1`, [id]), /identity is immutable/i);
+        await assert.rejects(asApp(`DELETE FROM public.approval_instances WHERE id=$1`, [id]), /cannot be deleted|permission denied/i);
+        await assert.rejects(t.db.adminExec.query(
+          `UPDATE public.approval_instances SET chain_id=NULL WHERE id=$1`, [id]), /identity is immutable/i);
+        assert.deepEqual((await chainOf(t, t.docId)).map((r) => [r.status, r.total_steps]), [["pending", stages]]);
+
+        // The same session may approve its own stage once, but can never complete the chain alone.
+        await asApp(resolve, [id, t.env.checkerA]);
+        const nextId = randomUUID();
+        await asApp(
+          `INSERT INTO public.approval_instances SELECT (jsonb_populate_record(NULL::public.approval_instances,
+             to_jsonb(a) || jsonb_build_object('id', $2::text, 'step_order', 2, 'status', 'pending', 'checker_user_id', NULL, 'decided_at_utc', NULL))).*
+           FROM public.approval_instances a WHERE a.id=$1`, [id, nextId]);
+        await assert.rejects(asApp(resolve, [nextId, t.env.checkerA]), /different approver/i);
+        await assert.rejects(asApp(`UPDATE public.expenses SET status='approved' WHERE id=$1::uuid`, [t.docId]), /must complete every stage/i);
+        assert.equal(await t.glRows(), 0);
+      } finally {
+        await t.db.close();
+      }
+    });
+  }
+
+  it("17) supplier invoice subtotal and tax totals are frozen while pending without a version bump", async () => {
+    const t = await setupM50Expense("m50fields", 1);
+    try {
+      await addWorkflow(t, "FIELDS-INV", "supplier_invoice", "0", 2);
+      const invoiceId = await seedPendingDoc(t.db.adminExec, t.env, "supplier_invoice", "FIELDS-INV");
+      const res = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a",
+        { document_type: "supplier_invoice", document_id: invoiceId }, "fields-submit");
+      assert.equal(res.status, 201, JSON.stringify(res.json));
+      for (const column of ["subtotal_minor", "tax_total_minor"]) {
+        await assert.rejects(
+          t.db.adminExec.query(`UPDATE public.supplier_invoices SET ${column}=${column}+1 WHERE id=$1::uuid`, [invoiceId]),
+          /cannot change without a version bump/i
+        );
+      }
+    } finally {
+      await t.db.close();
+    }
+  });
+
 });
