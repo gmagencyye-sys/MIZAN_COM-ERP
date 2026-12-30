@@ -1,4 +1,6 @@
 -- M50 registry state is a forward-only overlay; historical migration 0023 remains immutable.
+-- The registry has FORCE RLS with a SELECT-only policy, so a NOBYPASSRLS owner needs NO FORCE for this UPDATE.
+ALTER TABLE public.universal_modules_registry NO FORCE ROW LEVEL SECURITY;
 DO $$
 DECLARE v_updated integer;
 BEGIN
@@ -12,6 +14,7 @@ BEGIN
     RAISE EXCEPTION 'M50_REGISTRY_IMPLEMENTATION_OVERLAY_FAILED: expected exactly one M50 registry row';
   END IF;
 END $$;
+ALTER TABLE public.universal_modules_registry FORCE ROW LEVEL SECURITY;
 
 -- MIZAN ERP — Forward-only Migration 0041: M50 approval workflow hardening
 -- Extends existing tenant tables only. No new public tables; FORCE RLS count remains 152.
