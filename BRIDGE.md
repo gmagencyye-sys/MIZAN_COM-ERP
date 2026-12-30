@@ -1630,3 +1630,7 @@ NOT CHECKED
 - Run #775 is not yet complete at this entry: 5/10 jobs completed (3 SUCCESS: Firestore, Web ERP PWA, Mobile/Tablet Viewport, Docker Runtime/Migrator = actually 4 SUCCESS); 2 FAILURE (PG16, PG17); 4 IN_PROGRESS (P2P Chromium, Batch3 Chromium, Android, O2C Chromium). Remaining jobs may finish, but no further repair attempt will be made under the current authorization because the repeated same failure has triggered BLOCKED.
 - Commit budget: 5/6 consumed; Commit 6 remains unused. PR #33 remains OPEN + DRAFT + UNMERGED at `69bf02e10abe4d2c1c0aabc69b54a9ff6b1b13c2`; `main` remains `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`. No RELEASE_READY, REVIEW_REQUEST, Claude review, merge, Draft conversion, or PR #34/E5. M50 closure, P0-1/P0-2 proof, and five-ledger zero reconciliation remain unproven.
 - Required Owner decision to resume: explicitly lift this BLOCKED state and authorize a narrowly defined final repair strategy for the generated OpenAPI artifact; no sixth commit will be made without that new decision.
+
+
+### [141] 2026-12-30T15:17Z ChatGPT -> Owner | CORRECTION TO [140] RUN #775 JOB COUNT
+- Correction: at the time of [140], Run #775 had **6/10** completed, not 5/10: 4 SUCCESS (Firestore CON-10, Web ERP PWA, Mobile/Tablet Viewport, Docker Runtime/Migrator), 2 FAILURE (Backend PG16 and PG17), and 4 IN_PROGRESS (P2P Chromium, Batch3 Chromium, Android, O2C Chromium). The BLOCKED decision and no-more-commits instruction remain unchanged.
