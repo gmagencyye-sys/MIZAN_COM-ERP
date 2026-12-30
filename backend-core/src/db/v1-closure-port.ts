@@ -9,7 +9,7 @@ import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js"
 import {
   type ApprovalDocumentType,
   type ApprovalInboxItem,
-  type ApprovalStatus,
+  type ApprovalStatus,\n  type CreateApprovalWorkflowPayload,\n  type UpdateApprovalWorkflowPayload,
   CreateAccountPayloadSchema,
   CreateFiscalPeriodPayloadSchema,
   type CustomerStatementOutput,
@@ -36,7 +36,31 @@ import type { BackendCoreRepository, CommandExecutionResult } from "./persistenc
  * Powers HTTP contract tests and strictly matches PostgreSQL repository semantics.
  */
 
-export interface MizanV1ClosurePersistencePort {
+export interface MizanV1ClosurePersistencePort {\n
+  listApprovalWorkflows(params: { readonly ctx: TrustedRequestContext }): Promise<{
+    readonly accounting_entity_id: string;
+    readonly items: readonly Record<string, unknown>[];
+  }>;
+
+  createApprovalWorkflow(params: {
+    readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string;
+    readonly requestHash: string; readonly payload: CreateApprovalWorkflowPayload;
+    readonly nowUtcIso: string; readonly meta: ResponseMeta;
+  }): Promise<CommandExecutionResult>;
+
+  updateApprovalWorkflow(params: {
+    readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string;
+    readonly requestHash: string; readonly workflowId: string; readonly payload: UpdateApprovalWorkflowPayload;
+    readonly nowUtcIso: string; readonly meta: ResponseMeta;
+  }): Promise<CommandExecutionResult>;
+
+  setApprovalWorkflowActive(params: {
+    readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string;
+    readonly requestHash: string; readonly workflowId: string; readonly expectedVersion: number;
+    readonly active: boolean; readonly nowUtcIso: string; readonly meta: ResponseMeta;
+  }): Promise<CommandExecutionResult>;
+
+
   listJournalEntries(params: {
     readonly ctx: TrustedRequestContext;
     readonly fromDate?: string;

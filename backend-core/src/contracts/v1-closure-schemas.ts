@@ -451,3 +451,30 @@ export type ReceivableItem = z.infer<typeof ReceivableItemSchema>;
 export type CustomerStatementOutput = z.infer<typeof CustomerStatementOutputSchema>;
 export type UnifiedAgingReportOutput = z.infer<typeof UnifiedAgingReportOutputSchema>;
 export type ApprovalInboxItem = z.infer<typeof ApprovalInboxItemSchema>;
+
+
+// =============================================================================
+// M50 — Multi-Stage Approval Workflow Management
+// =============================================================================
+export const ApprovalWorkflowStepInputSchema = z.object({
+  required_role_code: z.enum(["owner", "admin"]),
+}).strict();
+
+export const CreateApprovalWorkflowPayloadSchema = z.object({
+  workflow_code: z.string().trim().min(2).max(64).regex(/^[A-Za-z0-9._-]+$/),
+  document_type: ApprovalDocumentTypeSchema,
+  min_amount_minor: z.string().regex(MINOR_AMOUNT_REGEX),
+  steps: z.array(ApprovalWorkflowStepInputSchema).min(1).max(20),
+}).strict();
+
+export const UpdateApprovalWorkflowPayloadSchema = CreateApprovalWorkflowPayloadSchema.extend({
+  expected_version: z.number().int().min(1),
+}).strict();
+
+export const ApprovalWorkflowVersionPayloadSchema = z.object({
+  expected_version: z.number().int().min(1),
+}).strict();
+
+export type ApprovalWorkflowStepInput = z.infer<typeof ApprovalWorkflowStepInputSchema>;
+export type CreateApprovalWorkflowPayload = z.infer<typeof CreateApprovalWorkflowPayloadSchema>;
+export type UpdateApprovalWorkflowPayload = z.infer<typeof UpdateApprovalWorkflowPayloadSchema>;
