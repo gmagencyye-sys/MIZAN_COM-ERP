@@ -3041,7 +3041,6 @@ async function main() {
     assert.equal(m45PendingCheck.row?.checker_user_id, null, "checker_user_id must remain NULL after 409 SELF_APPROVAL_FORBIDDEN");
     assert.equal(m45PendingCheck.approvedAudits, 0, "No approval.approved audit event may exist before Checker approves");
 
-    await checkerPage.getByTestId("locale-toggle-btn").click();
     await syncPageToTab(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
     await Promise.all([
