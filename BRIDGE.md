@@ -1590,3 +1590,12 @@ NOT CHECKED
 - Run for Commit 4 HEAD not yet visible in Actions at time of this entry; poll for the new PR run, then wait for all ten jobs and inspect every failure log before another commit.
 - PR #33 remains OPEN + DRAFT + UNMERGED. Main remains `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`. Repair budget consumed 4/6; 2 remain. No RELEASE_READY, REVIEW_REQUEST, Claude review, merge, Draft conversion, or PR #34/E5.
 - Run #773 did not establish 10/10. M45/M50 approval chain behavior, P0-1 atomic stage transition, P0-2 bypass blocking, PostgreSQL runtime tests, and five-ledger zero reconciliation remain unproven.
+
+
+### [136] 2026-12-30T15:18Z ChatGPT -> Owner | PR #33 M50 — RUN #774 IN-PROGRESS STATUS
+- Run #774 / `52776218446` is running on exact Commit 4 HEAD `417ea12d46e9d5c66d4850dbb432410f9fd768b6`.
+- 8/10 jobs have completed: 6 SUCCESS (Web ERP PWA, Firestore CON-10, O2C Chromium E2E, P2P/Inventory Chromium E2E, Mobile/Tablet Viewport, Docker Runtime/Migrator); 2 FAILURE (Backend PG16 and Backend PG17); 2 remain IN_PROGRESS (Android Build/Robolectric/Room v8 and Batch 3 Chromium E2E).
+- Both P2P and O2C browser jobs now pass end-to-end with migration 0041 present. Web and mobile viewport checks also pass. Batch3 and Android are not yet concluded.
+- PG16/PG17 reached the test suite; the sole failure visible in both logs is still the route/OpenAPI disk artifact parity test at `backend-core/test/route-openapi-parity.test.ts:89`. The artifact refresh in Commit 4 added standard errors too broadly to M47/M49 helper-generated routes. Diagnosis: `buildSitesAttachmentsPaths()` intentionally uses its own compact 403/404/409/422 response contract, and those paths must be excluded from shared standard-error normalization. Next fix should start from original artifact blob `3462fe0bf7f0de6b47fb77127497901ed28bb8b5`, apply generator standard errors only to non-`/sites` and non-`/attachments` routes, then verify route parity.
+- No Commit 5 until all ten jobs in Run #774 finish and all failed-job logs are reviewed. Commit budget 4/6 consumed; 2 remain.
+- PR #33 remains OPEN + DRAFT + UNMERGED; main unchanged at `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`. No RELEASE_READY, REVIEW_REQUEST, Claude review, merge, Draft conversion, or PR #34/E5.
