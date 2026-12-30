@@ -103,17 +103,17 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-  v_workflow_id uuid;
+  v_ids uuid[];
 BEGIN
-  v_workflow_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.workflow_id ELSE NEW.workflow_id END;
+  -- UPDATE checks both the old and the new parent, so a step cannot be re-parented out of a frozen workflow.
+  IF TG_OP = 'INSERT' THEN v_ids := ARRAY[NEW.workflow_id];
+  ELSIF TG_OP = 'DELETE' THEN v_ids := ARRAY[OLD.workflow_id];
+  ELSE v_ids := ARRAY[OLD.workflow_id, NEW.workflow_id];
+  END IF;
   IF EXISTS (
-    SELECT 1 FROM public.approval_workflows w
-    WHERE w.id = v_workflow_id AND w.accounting_entity_id =
-      CASE WHEN TG_OP = 'DELETE' THEN OLD.accounting_entity_id ELSE NEW.accounting_entity_id END
-      AND w.is_active = true
+    SELECT 1 FROM public.approval_workflows w WHERE w.id = ANY(v_ids) AND w.is_active = true
   ) OR EXISTS (
-    SELECT 1 FROM public.approval_instances ai
-    WHERE ai.workflow_id = v_workflow_id
+    SELECT 1 FROM public.approval_instances ai WHERE ai.workflow_id = ANY(v_ids)
   ) THEN
     RAISE EXCEPTION 'M50 workflow steps are immutable after activation or first use'
       USING ERRCODE = '55000';
@@ -335,6 +335,31 @@ CREATE TRIGGER trg_m50_audit_approval_workflow
 AFTER INSERT OR UPDATE ON public.approval_workflows
 FOR EACH ROW EXECUTE FUNCTION public.fn_m50_audit_workflow();
 
+CREATE OR REPLACE FUNCTION public.fn_m50_audit_workflow_step()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_row public.approval_steps; v_actor uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN v_row := OLD; ELSE v_row := NEW; END IF;
+  v_actor := public.fn_current_principal_id();
+  IF v_actor IS NULL THEN
+    IF current_user = 'mizan_app' THEN
+      RAISE EXCEPTION 'M50 workflow step changes require an authenticated principal' USING ERRCODE = '42501';
+    END IF;
+    RETURN NULL; -- owner-level maintenance has no signed principal to attribute
+  END IF;
+  PERFORM public.fn_append_audit_log(v_row.accounting_entity_id, NULL, v_actor, '', '',
+    'approval_workflow.step_' || lower(TG_OP), 'approval_steps', v_row.id,
+    left(v_row.workflow_id::text, 8),
+    'M50 workflow step ' || v_row.step_order || ' ' || lower(TG_OP) || ' (' || v_row.required_role_code || ')',
+    'db-trigger:m50');
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER trg_m50_audit_approval_step
+AFTER INSERT OR UPDATE OR DELETE ON public.approval_steps
+FOR EACH ROW EXECUTE FUNCTION public.fn_m50_audit_workflow_step();
+
 -- D8: every chain-stage outcome is audited in the same statement, whatever the write path.
 CREATE OR REPLACE FUNCTION public.fn_m50_audit_stage_outcome()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -361,12 +386,17 @@ EXECUTE FUNCTION public.fn_m50_audit_stage_outcome();
 -- P0-1 defense in depth: pending M50 chains cannot transition domain documents directly.
 CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v_target_status text; v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean;
+DECLARE v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean; v_entered text[];
+  v_forward constant text[] := ARRAY['approved','posted','dispatched','reserved','in_transit','partially_received','received','closed'];
 BEGIN
   -- No GUC is trusted here: authorization comes only from persisted approval_instances rows.
   v_new := to_jsonb(NEW);
   v_old := to_jsonb(OLD);
-  v_target_status := COALESCE(v_new->>'workflow_status', v_new->>'status');
+  -- Every state column that changes in this statement counts; neither column masks the other.
+  v_entered := array_remove(ARRAY[
+    CASE WHEN v_new->>'status' IS DISTINCT FROM v_old->>'status' THEN v_new->>'status' END,
+    CASE WHEN v_new->>'workflow_status' IS DISTINCT FROM v_old->>'workflow_status' THEN v_new->>'workflow_status' END
+  ], NULL);
   v_old_status := COALESCE(v_old->>'workflow_status', v_old->>'status');
   SELECT EXISTS (SELECT 1 FROM public.approval_instances ai
     WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
@@ -384,11 +414,11 @@ BEGIN
   IF v_pending AND (v_new->>'version')::bigint < (v_old->>'version')::bigint THEN
     RAISE EXCEPTION 'M50 document version cannot go backwards while approval is pending' USING ERRCODE='23514';
   END IF;
-  IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
+  IF NOT v_entered && (v_forward || ARRAY['reversed','rejected','voided','cancelled']) THEN RETURN NEW; END IF;
   IF v_pending THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
   END IF;
-  IF v_target_status IN ('approved','posted','dispatched') AND v_target_status IS DISTINCT FROM v_old_status
+  IF v_entered && v_forward
      AND EXISTS (SELECT 1 FROM public.approval_instances ai
        WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
          AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL)
@@ -399,7 +429,7 @@ BEGIN
        HAVING count(*) FILTER (WHERE ai.status='approved') = max(ai.total_steps)
           AND count(*) = max(ai.total_steps) AND min(ai.total_steps) = max(ai.total_steps)
           -- first transition out of review must match the version every stage approved
-          AND (v_old_status IN ('approved','posted','dispatched') OR (
+          AND (v_old_status = ANY(v_forward) OR (
                 min(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint
             AND max(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint))) THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';

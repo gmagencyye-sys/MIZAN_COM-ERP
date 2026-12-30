@@ -1782,6 +1782,44 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     }
   });
 
+  it("24) P0-1/P1-1: neither state column can finalize past a pending chain and frozen steps cannot be re-parented", async () => {
+    const t = await setupM50Expense("m50cols", 2);
+    try {
+      const sql = (q: string, p: unknown[]) => t.db.adminExec.query(q, p);
+      for (const kind of ["stock_transfer", "depreciation_run"] as const) {
+        const made = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
+          workflow_code: `M50-${kind}`, document_type: kind, min_amount_minor: "0", steps: [{ required_role_code: "admin" }],
+        }, `cols-create-${kind}`);
+        assert.equal(made.status, 201, JSON.stringify(made.json));
+        const wfId = String((made.json["data"] as Record<string, unknown>)["id"]);
+        const on = await t.api("POST", `${t.base}/approval-workflows/${wfId}/activate`, t.env.aeA, "tok-m45-owner-a", { expected_version: 1 }, `cols-on-${kind}`, 1);
+        assert.equal(on.status, 200, JSON.stringify(on.json));
+        const docId = await seedPendingDoc(t.db.adminExec, t.env, kind, `COLS-${kind}`);
+        const sub = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a", { document_type: kind, document_id: docId }, `cols-sub-${kind}`);
+        assert.equal(sub.status, 201, JSON.stringify(sub.json));
+        const attacks = kind === "stock_transfer"
+          ? [["stock_transfers", "status='dispatched', workflow_status='in_transit'"], ["stock_transfers", "workflow_status='received'"], ["stock_transfers", "status='dispatched'"]]
+          : [["depreciation_runs", "status=CASE WHEN status='posted' THEN 'reversed' ELSE 'posted' END"], ["depreciation_runs", "workflow_status='closed'"]];
+        for (const [table, set] of attacks) {
+          await assert.rejects(sql(`UPDATE public.${table} SET ${set} WHERE id=$1`, [docId]), /must complete every stage/i, `${table}: ${set}`);
+        }
+      }
+
+      const spare = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-SPARE", document_type: "expense_claim", min_amount_minor: "9", steps: [{ required_role_code: "admin" }],
+      }, "cols-spare");
+      assert.equal(spare.status, 201, JSON.stringify(spare.json));
+      const spareId = String((spare.json["data"] as Record<string, unknown>)["id"]);
+      await assert.rejects(
+        sql(`UPDATE public.approval_steps SET workflow_id=$2::uuid WHERE accounting_entity_id=$1 AND step_order=2
+              AND workflow_id=(SELECT id FROM public.approval_workflows WHERE accounting_entity_id=$1 AND workflow_code='M50-SHORT')`,
+          [t.env.aeA, spareId]),
+        /immutable after activation or first use/i);
+    } finally {
+      await t.db.close();
+    }
+  });
+
   it("23) an inactive unused workflow can be edited through the API, with one audit row per change", async () => {
     const t = await setupM50Expense("m50edit", 2);
     try {
