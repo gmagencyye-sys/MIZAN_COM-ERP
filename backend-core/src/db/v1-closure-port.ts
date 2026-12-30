@@ -37,6 +37,12 @@ import type { BackendCoreRepository, CommandExecutionResult } from "./persistenc
  */
 
 export interface MizanV1ClosurePersistencePort {
+  assertDirectApprovalAllowed(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly documentType: ApprovalDocumentType;
+    readonly documentId: string;
+  }): Promise<void>;
+
   listJournalEntries(params: {
     readonly ctx: TrustedRequestContext;
     readonly fromDate?: string;
@@ -316,7 +322,8 @@ export function createInMemoryV1ClosurePersistencePort(
       incomingHash: hash,
       requestHashVersion: REQUEST_HASH_VERSION,
     });
-    return {
+    return {    async assertDirectApprovalAllowed() { return; },
+
       statusCode: existing.status,
       body: { ...existing.body, meta },
     };

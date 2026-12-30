@@ -333,7 +333,47 @@ export function createPgV1ClosurePersistencePort(
         )
       ).rows[0];
       if (!r) return null;
-      return {
+      return {    async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
+      const aeId=ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const entityTable=mapApprovalDocumentTypeToTable(documentType);
+        const pending=await tx.query<{workflow_id:string|null}>(
+          `SELECT workflow_id FROM public.approval_instances
+           WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
+           LIMIT 1`,[aeId,entityTable,documentId]);
+        if(pending.rows[0]?.workflow_id){
+          throw new MizanApiError("CONFLICT","This document is controlled by an in-flight multi-stage approval chain; use the approvals inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+        const flag=await tx.query<{enabled:boolean}>(
+          `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled
+           FROM public.accounting_entities WHERE id=$1`,[aeId]);
+        if(!flag.rows[0]?.enabled)return;
+        const snap=await loadDocumentSnapshotInTx(tx,aeId,documentType,documentId,false);
+        if(!snap)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Document not found in this accounting entity.");
+        let baseAmount=snap.amountMinor;
+        if(baseAmount!==null&&snap.currencyCode!==null){
+          const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
+          if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
+            const rateTable=documentType==="supplier_invoice"?"supplier_invoices":documentType==="supplier_payment"?"payments":documentType==="expense_claim"?"expenses":null;
+            if(rateTable){
+              const converted=await tx.query<{base_minor:string|null}>(
+                `SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable}
+                 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,documentId,baseAmount]);
+              baseAmount=converted.rows[0]?.base_minor??null;
+            }else baseAmount=null;
+          }
+        }
+        const match=await tx.query(
+          `SELECT 1 FROM public.approval_workflows
+           WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
+             AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,
+          [aeId,documentType,baseAmount]);
+        if(match.rows.length){
+          throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+      });
+    },
+
         exists: true,
         documentNumber: String(r["document_number"]),
         docStatus: String(r["status"]),
