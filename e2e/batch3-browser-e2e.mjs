@@ -3108,6 +3108,12 @@ async function main() {
     // Seed a fresh pending proposal authored by the accountant; Admin Maker submits the approval chain.
     const m50ProposalId = randomUUID();
     const m50ProposalDoc = `FXP-M50-${suffix}`;
+    // The proposal's from_currency has an FK to the entity's currencies; only SAR and EUR are seeded above.
+    await adminExec.query(
+      `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+       VALUES ($1, 'USD', 'US Dollar', '$', 2, 2, false) ON CONFLICT (accounting_entity_id, code) DO NOTHING`,
+      [aeId]
+    );
     await adminExec.query(
       `INSERT INTO public.exchange_rate_proposals (
          id, accounting_entity_id, document_number, from_currency, to_currency,
