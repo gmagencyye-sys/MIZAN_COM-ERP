@@ -449,5 +449,5 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 
 ## PR #33 — M50 status (2026-12-30)
 - PR #32 exact final HEAD `5bf3eb1d5a0946e60833a12854bd8b7902822f55`; PR Run #747 / `52641638503`, Main Run #748 / `52643824463`, Main Run #749 / `52645033998`. Current base `main=8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`.
-- PR #33 / M50: Draft, implementation in progress. No PR #33 CI evidence exists yet. No E4 aggregate or C01–C09 closure is claimed.
+- PR #33 / M50: Draft, implementation in progress. No 10/10 green PR #33 CI evidence exists yet. No E4 aggregate or C01–C09 closure is claimed.
 - M50 requirements: multi-stage workflow definitions and per-stage approvals for the eight M45 document types; P0-1/P0-2 are mandatory blockers. Target migration count 41; FORCE RLS=152; permissions=257.
