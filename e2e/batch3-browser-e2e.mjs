@@ -3164,7 +3164,7 @@ async function main() {
            (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates,
            (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
            (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings`,
-        [aeId, m50ProposalId]
+        [aeId]
       )
     );
     assert.equal(m50InterimEffects.rows[0].rates, m50RatesBefore.rows[0].cnt, "Intermediate stage must not append an exchange-rate revision");
