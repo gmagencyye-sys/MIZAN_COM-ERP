@@ -3625,3 +3625,11 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Run #745 (52638594351) completed 10/10 SUCCESS on exact PR HEAD 1c3762694f9a44fcd1ab7a615c802354bc186df9. It verifies that prior HEAD only; Claude FINDINGS [127] then identified a site-reactivation quota/parent bypass and the missing-target 404 regression. The current repair adds the quota/tree lock order, max_sites and active-parent checks, null-versus-final upload status, explicit Web behavior tests, and the documentation corrections. No new CI result is claimed here.
 - P3 debts recorded from [127]: add Drizzle sites version >= 1 CHECK parity with migration 0040; assert site.updated/site.deactivated audit events; test purge cancellation and immediate=false after expiry; re-assert parent/main after browser reload; keep the edit form open on failed save; preserve other edit fields when status is set inactive. These remain follow-up debts, not closure claims.
 - RELEASE_READY 8201545770 accurately recorded Run #745, RBAC, Room checksum and 0.00 evidence for its exact HEAD. Android remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE; no E4 aggregate, Android parity, or C01–C09 closure is claimed.
+
+
+## PR #32 merge evidence — M47 + M49 (2026-12-30)
+- Merged PR #32 reviewed HEAD `5bf3eb1d5a0946e60833a12854bd8b7902822f55` as squash commit `014adad22a545c856fcdf231630a931e5fa9262d`; this is the verified current `main` HEAD.
+- PR Run #747 (`52641638503`) and Main Push Run #748 (`52643824463`) both completed 10/10 SUCCESS. Main run includes PG16/PG17, browser E2E, Web PWA, Firestore, Docker runtime/migrator, and Android Build + Unit/Robolectric + Room v8 checksum guard.
+- Post-merge baseline: migrations 0001–0040 (40); FORCE RLS=152; permissions=257; five ledger reconciliations=0.00; Room v8 checksum unchanged `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Claude [129] verdict MERGEABLE; P0=0, P1=0, blocking P2=0. Retained follow-ups: P2-5/P2-6/P3 from [127] and P3-1/P3-2/P3-3 from [129].
+- Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain NOT_VERIFIED; no E4 aggregate closure is claimed. PR #33/M50 is not started and requires separate Owner authorization.
