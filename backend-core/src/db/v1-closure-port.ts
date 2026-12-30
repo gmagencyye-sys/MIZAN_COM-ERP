@@ -9,6 +9,9 @@ import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js"
 import {
   type ApprovalDocumentType,
   type ApprovalInboxItem,
+  type ApprovalWorkflowOutput,
+  CreateApprovalWorkflowPayloadSchema,
+  UpdateApprovalWorkflowPayloadSchema,
   type ApprovalStatus,
   CreateAccountPayloadSchema,
   CreateFiscalPeriodPayloadSchema,
@@ -42,6 +45,12 @@ export interface MizanV1ClosurePersistencePort {
     readonly documentType: ApprovalDocumentType;
     readonly documentId: string;
   }): Promise<void>;
+
+
+  listApprovalWorkflows(params: { readonly ctx: TrustedRequestContext }): Promise<readonly ApprovalWorkflowOutput[]>;
+  createApprovalWorkflow(params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly payload: z.infer<typeof CreateApprovalWorkflowPayloadSchema>; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  updateApprovalWorkflow(params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly workflowId: string; readonly payload: z.infer<typeof UpdateApprovalWorkflowPayloadSchema>; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  setApprovalWorkflowActive(params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly workflowId: string; readonly expectedVersion: number; readonly active: boolean; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
 
   listJournalEntries(params: {
     readonly ctx: TrustedRequestContext;
@@ -309,6 +318,7 @@ export function createInMemoryV1ClosurePersistencePort(
   const postingMaps = new Map<string, PostingMapOutput>();
   const fiscalPeriods = new Map<string, FiscalPeriodOutput>();
   const approvals = new Map<string, ApprovalInboxItem>();
+  const workflows = new Map<string, ApprovalWorkflowOutput>();
   const idemStore = new Map<string, { actorId: string; requestHash: string; status: 200 | 201; body: Record<string, unknown> }>();
 
   function getIdem(aeId: string, key: string, actorId: string, hash: string, meta: ResponseMeta): CommandExecutionResult | null {
@@ -322,8 +332,7 @@ export function createInMemoryV1ClosurePersistencePort(
       incomingHash: hash,
       requestHashVersion: REQUEST_HASH_VERSION,
     });
-    return {    async assertDirectApprovalAllowed() { return; },
-
+    return {
       statusCode: existing.status,
       body: { ...existing.body, meta },
     };
@@ -345,6 +354,33 @@ export function createInMemoryV1ClosurePersistencePort(
   }
 
   return {
+
+    async assertDirectApprovalAllowed() { return; },
+    async listApprovalWorkflows({ ctx }) { return [...workflows.values()].filter((w) => w.accounting_entity_id === ctx.entity.accounting_entity_id); },
+    async createApprovalWorkflow({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId=ctx.entity.accounting_entity_id; const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const id=randomUUID(); const data: ApprovalWorkflowOutput={id,accounting_entity_id:aeId,workflow_code:payload.workflow_code,document_type:payload.document_type,min_amount_minor:payload.min_amount_minor,is_active:false,version:1,steps:payload.steps.map((s,i)=>({id:randomUUID(),step_order:i+1,required_role_code:s.required_role_code}))};
+      workflows.set(id,data); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta,created_at_utc:nowUtcIso};
+      saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,201,body); return {statusCode:201,body};
+    },
+    async updateApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,workflowId,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id; const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const current=workflows.get(workflowId); if(!current||current.accounting_entity_id!==aeId)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+      if(current.version!==payload.expected_version)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},current.version);
+      if(current.is_active)throw new MizanApiError("CONFLICT","Active approval workflows are immutable.",{conflict_reason:"M50_WORKFLOW_IMMUTABLE"});
+      const data:ApprovalWorkflowOutput={...current,workflow_code:payload.workflow_code,document_type:payload.document_type,min_amount_minor:payload.min_amount_minor,version:current.version+1,steps:payload.steps.map((s,i)=>({id:randomUUID(),step_order:i+1,required_role_code:s.required_role_code}))};
+      workflows.set(workflowId,data); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta,updated_at_utc:nowUtcIso};
+      saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,200,body); return {statusCode:200,body};
+    },
+    async setApprovalWorkflowActive({ctx,commandId,idempotencyKey,requestHash,workflowId,expectedVersion,active,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id; const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const current=workflows.get(workflowId); if(!current||current.accounting_entity_id!==aeId)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+      if(current.version!==expectedVersion)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},current.version);
+      const data={...current,is_active:active,version:current.version+1}; workflows.set(workflowId,data);
+      const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta,updated_at_utc:nowUtcIso};
+      saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,200,body); return {statusCode:200,body};
+    },
+
     async listJournalEntries({ ctx, fromDate, toDate, fiscalPeriodId, documentNumber, search, status, limit, offset }) {
       const aeId = ctx.entity.accounting_entity_id;
       const reversedByMap = new Map<string, { id: string; documentNumber: string }>();

@@ -9,6 +9,7 @@ import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error
 import {
   type ApprovalDocumentType,
   type ApprovalInboxItem,
+  type ApprovalWorkflowOutput,
   type CustomerStatementCurrencySectionSchema,
   type CustomerStatementOutput,
   type FiscalPeriodOutput,
@@ -333,47 +334,7 @@ export function createPgV1ClosurePersistencePort(
         )
       ).rows[0];
       if (!r) return null;
-      return {    async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
-      const aeId=ctx.entity.accounting_entity_id;
-      await withTenantAppTransaction(runner,aeId,async(tx)=>{
-        const entityTable=mapApprovalDocumentTypeToTable(documentType);
-        const pending=await tx.query<{workflow_id:string|null}>(
-          `SELECT workflow_id FROM public.approval_instances
-           WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
-           LIMIT 1`,[aeId,entityTable,documentId]);
-        if(pending.rows[0]?.workflow_id){
-          throw new MizanApiError("CONFLICT","This document is controlled by an in-flight multi-stage approval chain; use the approvals inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
-        }
-        const flag=await tx.query<{enabled:boolean}>(
-          `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled
-           FROM public.accounting_entities WHERE id=$1`,[aeId]);
-        if(!flag.rows[0]?.enabled)return;
-        const snap=await loadDocumentSnapshotInTx(tx,aeId,documentType,documentId,false);
-        if(!snap)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Document not found in this accounting entity.");
-        let baseAmount=snap.amountMinor;
-        if(baseAmount!==null&&snap.currencyCode!==null){
-          const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
-          if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
-            const rateTable=documentType==="supplier_invoice"?"supplier_invoices":documentType==="supplier_payment"?"payments":documentType==="expense_claim"?"expenses":null;
-            if(rateTable){
-              const converted=await tx.query<{base_minor:string|null}>(
-                `SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable}
-                 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,documentId,baseAmount]);
-              baseAmount=converted.rows[0]?.base_minor??null;
-            }else baseAmount=null;
-          }
-        }
-        const match=await tx.query(
-          `SELECT 1 FROM public.approval_workflows
-           WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
-             AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,
-          [aeId,documentType,baseAmount]);
-        if(match.rows.length){
-          throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
-        }
-      });
-    },
-
+      return {
         exists: true,
         documentNumber: String(r["document_number"]),
         docStatus: String(r["status"]),
@@ -600,6 +561,117 @@ export function createPgV1ClosurePersistencePort(
       }
     }
     return null;
+  }
+
+
+    async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
+      const aeId=ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const entityTable=mapApprovalDocumentTypeToTable(documentType);
+        const pending=await tx.query<{workflow_id:string|null}>(
+          `SELECT workflow_id FROM public.approval_instances
+           WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
+           LIMIT 1`,[aeId,entityTable,documentId]);
+        if(pending.rows[0]?.workflow_id){
+          throw new MizanApiError("CONFLICT","This document is controlled by an in-flight multi-stage approval chain; use the approvals inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+        const flag=await tx.query<{enabled:boolean}>(
+          `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled
+           FROM public.accounting_entities WHERE id=$1`,[aeId]);
+        if(!flag.rows[0]?.enabled)return;
+        const snap=await loadDocumentSnapshotInTx(tx,aeId,documentType,documentId,false);
+        if(!snap)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Document not found in this accounting entity.");
+        let baseAmount=snap.amountMinor;
+        if(baseAmount!==null&&snap.currencyCode!==null){
+          const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
+          if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
+            const rateTable=documentType==="supplier_invoice"?"supplier_invoices":documentType==="supplier_payment"?"payments":documentType==="expense_claim"?"expenses":null;
+            if(rateTable){
+              const converted=await tx.query<{base_minor:string|null}>(
+                `SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable}
+                 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,documentId,baseAmount]);
+              baseAmount=converted.rows[0]?.base_minor??null;
+            }else baseAmount=null;
+          }
+        }
+        const match=await tx.query(
+          `SELECT 1 FROM public.approval_workflows
+           WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
+             AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,
+          [aeId,documentType,baseAmount]);
+        if(match.rows.length){
+          throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+      });
+    },
+
+    async listApprovalWorkflows({ctx}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const rows=(await tx.query<Record<string,unknown>>(`SELECT id FROM public.approval_workflows WHERE accounting_entity_id=$1 ORDER BY workflow_code,id`,[aeId])).rows;
+        const result:ApprovalWorkflowOutput[]=[]; for(const row of rows)result.push(await loadApprovalWorkflowInTx(tx,aeId,String(row["id"]))); return result;
+      });
+    },
+    async createApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const id=randomUUID();
+        await tx.query(`INSERT INTO public.approval_workflows(id,accounting_entity_id,workflow_code,document_kind,min_amount_minor,is_active,created_by_user_id,version,updated_at_utc,updated_by_user_id) VALUES($1,$2,$3,$4,$5::bigint,false,$6,1,$7::timestamptz,$6)`,[id,aeId,payload.workflow_code,payload.document_type,payload.min_amount_minor,ctx.actor.user_id,nowUtcIso]);
+        for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,id,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,id); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"approval_workflow.created",entityTable:"approval_workflows",entityId:id,documentNumber:data.workflow_code,summary:"Created M50 approval workflow",requestId:meta.request_id});
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,id,body,ctx.actor.user_id); return {statusCode:201,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+    async updateApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,workflowId,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const row=(await tx.query<Record<string,unknown>>(`SELECT workflow_code,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid FOR UPDATE`,[aeId,workflowId])).rows[0];
+        if(!row)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+        const version=Number(row["version"]); if(version!==payload.expected_version)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},version);
+        const used=(await tx.query(`SELECT 1 FROM public.approval_instances WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid LIMIT 1`,[aeId,workflowId])).rows.length>0;
+        if(Boolean(row["is_active"])||used)throw new MizanApiError("CONFLICT","Active or used approval workflows are immutable.",{conflict_reason:"M50_WORKFLOW_IMMUTABLE"});
+        await tx.query(`UPDATE public.approval_workflows SET workflow_code=$3,document_kind=$4,min_amount_minor=$5::bigint,version=version+1,updated_at_utc=$6::timestamptz,updated_by_user_id=$7 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId,payload.workflow_code,payload.document_type,payload.min_amount_minor,nowUtcIso,ctx.actor.user_id]);
+        await tx.query(`DELETE FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid`,[aeId,workflowId]);
+        for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,workflowId,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"approval_workflow.updated",entityTable:"approval_workflows",entityId:workflowId,documentNumber:data.workflow_code,summary:"Updated M50 approval workflow",requestId:meta.request_id});
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+    async setApprovalWorkflowActive({ctx,commandId,idempotencyKey,requestHash,workflowId,expectedVersion,active,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const row=(await tx.query<Record<string,unknown>>(`SELECT workflow_code,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid FOR UPDATE`,[aeId,workflowId])).rows[0];
+        if(!row)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+        const version=Number(row["version"]); if(version!==expectedVersion)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},version);
+        if(active){
+          const roles=(await tx.query<{required_role_code:string}>(`SELECT required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
+          if(!roles.length)throw new MizanApiError("CONFLICT","Workflow requires at least one approval step.",{conflict_reason:"M50_EMPTY_WORKFLOW"});
+          const eligible=(await tx.query<{role_code:string;count:string}>(`SELECT m.role_code,count(*)::text AS count FROM public.accounting_entity_memberships m JOIN public.principals p ON p.id=m.principal_id WHERE m.accounting_entity_id=$1 AND m.status='active' AND p.status='active' AND m.role_code IN ('owner','admin') GROUP BY m.role_code`,[aeId])).rows;
+          const counts=new Map(eligible.map(x=>[x.role_code,Number(x.count)]));
+          const ownerNeed=roles.filter(x=>x.required_role_code==="owner").length, adminNeed=roles.filter(x=>x.required_role_code==="admin").length;
+          if((counts.get("owner")??0)<ownerNeed||(counts.get("admin")??0)<adminNeed||(counts.get("owner")??0)+(counts.get("admin")??0)<roles.length)throw new MizanApiError("CONFLICT","Insufficient active eligible approvers for all workflow stages.",{conflict_reason:"M50_INSUFFICIENT_APPROVERS"});
+        }
+        await tx.query(`UPDATE public.approval_workflows SET is_active=$3,version=version+1,updated_at_utc=$4::timestamptz,updated_by_user_id=$5 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId,active,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:active?"approval_workflow.activated":"approval_workflow.deactivated",entityTable:"approval_workflows",entityId:workflowId,documentNumber:data.workflow_code,summary:active?"Activated M50 approval workflow":"Deactivated M50 approval workflow for new submissions",requestId:meta.request_id});
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+
+
+  async function loadApprovalWorkflowInTx(tx: SqlExecutor, aeId: string, workflowId: string): Promise<ApprovalWorkflowOutput> {
+    const w=(await tx.query<Record<string,unknown>>(`SELECT id,accounting_entity_id,workflow_code,document_kind,min_amount_minor::text,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId])).rows[0];
+    if(!w)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+    const steps=(await tx.query<Record<string,unknown>>(`SELECT id,step_order,required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
+    return {id:String(w["id"]),accounting_entity_id:String(w["accounting_entity_id"]),workflow_code:String(w["workflow_code"]),document_type:String(w["document_kind"]) as ApprovalWorkflowOutput["document_type"],min_amount_minor:String(w["min_amount_minor"]),is_active:Boolean(w["is_active"]),version:Number(w["version"]),steps:steps.map(s=>({id:String(s["id"]),step_order:Number(s["step_order"]),required_role_code:String(s["required_role_code"]) as "owner"|"admin"}))};
   }
 
   return {

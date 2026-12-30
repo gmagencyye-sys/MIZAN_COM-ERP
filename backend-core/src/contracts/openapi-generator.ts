@@ -2442,14 +2442,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "updateApprovalWorkflow", summary: "Update an inactive and unused workflow with optimistic version check",
           parameters: [aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],
           requestBody: {required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version","workflow_code","document_type","min_amount_minor","steps"],properties:{expected_version:{type:"integer",minimum:1},workflow_code:{type:"string",minLength:2,maxLength:64},document_type:{type:"string"},min_amount_minor:{type:"string",pattern:"^(0|[1-9][0-9]*)$"},steps:{type:"array",minItems:1,items:{type:"object",required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}}}}}}},
-          responses: {"200":{description:"Workflow updated and version incremented"},"409":{description:"Stale version or immutable workflow"},...standardErrorResponses}
+          responses: {"200":{description:"Workflow updated and version incremented"},...standardErrorResponses}
         }
       },
       "/entities/{ae_id}/approval-workflows/{workflow_id}/activate": {
-        post: {operationId:"activateApprovalWorkflow",summary:"Activate workflow after eligible approver capacity check",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow activated"},"409":{description:"Stale version, duplicate threshold or insufficient approvers"},...standardErrorResponses}}
+        post: {operationId:"activateApprovalWorkflow",summary:"Activate workflow after eligible approver capacity check",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow activated"},...standardErrorResponses}}
       },
       "/entities/{ae_id}/approval-workflows/{workflow_id}/deactivate": {
-        post: {operationId:"deactivateApprovalWorkflow",summary:"Deactivate workflow for new submissions only; in-flight chains remain pinned",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow deactivated"},"409":{description:"Stale version"},...standardErrorResponses}}
+        post: {operationId:"deactivateApprovalWorkflow",summary:"Deactivate workflow for new submissions only; in-flight chains remain pinned",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow deactivated"},...standardErrorResponses}}
       },
       "/entities/{ae_id}/approvals": {
         get: {

@@ -126,13 +126,13 @@ describe("Web App 60-Module Catalog Parity (V1.0 Universal)", () => {
     assertUniversalCatalogParity(backendModules, WEB_UNIVERSAL_60_MODULES);
     assert.equal(
       WEB_UNIVERSAL_60_MODULES.filter((module) => module.isImplemented).length,
-      55,
-      "PR #32 (D8) brings the universal Web catalogue to 55 implemented modules."
+      56,
+      "PR #33 (M50) adds one implemented module to the 55-module PR #32 baseline."
     );
     assert.equal(
       WEB_UNIVERSAL_60_MODULES.filter((module) => !module.isImplemented).length,
-      5,
-      "Exactly five modules remain unimplemented in the catalogue."
+      4,
+      "Exactly four modules remain unimplemented after M50 is marked implemented."
     );
 
     const waveCounts = {
