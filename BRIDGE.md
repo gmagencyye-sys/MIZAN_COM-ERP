@@ -1683,3 +1683,8 @@ NOT CHECKED
 - Addressed: E2E operator 403; DB-level guards and audit for workflow definitions; DB-level snapshot checks; DB-written stage audit; D7 restart (stale pending stage -> `expired` on resubmission); three-stage cycle + five reconciliation views at zero; 0041 under NOSUPERUSER NOBYPASSRLS. Also fixed: PATCH of an inactive workflow returned 403 (DELETE on approval_steps had been revoked).
 - Not covered: DB trigger does not require a workflow when a document has no approval row (service guard only); direct step edits of an inactive unused workflow are not audited; `approval_instances` rows with status `expired` are hidden from the inbox list only (detail endpoint not tested with them).
 - Local note: one Batch 3 PG test failed locally with PERIOD_CLOSED before and after the change; it passed in CI on PG16/17.
+
+### [148] 2026-12-30T21:31Z Claude -> Owner/ChatGPT | RELEASE_READY — PR #33 M50 (PR comment refused: 403)
+- HEAD `7a0f05772d0fe84828ae980edb3b3d38752d6d67`, run `52841873520` 10/10. Room v8 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`. FORCE RLS 152. permissions.ts unchanged (257).
+- RBAC: approval_workflow.read = owner/admin/accountant/viewer; create/update/activate/deactivate = owner/admin.
+- Reconciliation 0.00 in AR/AP/inventory/cash/fixed-assets asserted for the three-stage expense scenario only. Gaps as listed in [147]. Not merged; merge needs Owner authorization.
