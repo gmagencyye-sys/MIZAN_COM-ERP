@@ -619,7 +619,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
           );
           const exp = eRes.rows[0];
           if (!exp) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Expense claim not found.");
-          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{postApprovalStep:payload.action==="post",aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
+          if (payload.action === "approve" || payload.action === "post" || (payload.action === "reject" && (ctx as typeof ctx & { readonly m50Finalization?: unknown }).m50Finalization)) await assertM50DirectPathAllowedInTx(tx,{postApprovalStep:payload.action==="post",aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(exp["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Expense claim version conflict.");
           }

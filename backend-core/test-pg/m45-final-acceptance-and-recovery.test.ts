@@ -1090,6 +1090,32 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     try {
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       const env = await seedBaseTenant(db.adminExec, "m50p");
+      const payableAccId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position, is_active, version)
+         VALUES ($1, $2, '2200', 'Expense Payable', 'liability', 'credit', 'SAR', true, false, true, 1)`,
+        [payableAccId, env.aeA]);
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps (accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+         VALUES ($1, 'expense_payable', $2, true, $3)`,
+        [env.aeA, payableAccId, env.ownerA]);
+      const arAccId = randomUUID(), cashAccId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position, is_active, version)
+         VALUES ($1, $3, '1100', 'AR Control', 'asset', 'debit', 'SAR', true, false, true, 1),
+                ($2, $3, '1000', 'Cash Control', 'asset', 'debit', 'SAR', true, false, true, 1)`,
+        [arAccId, cashAccId, env.aeA]);
+      const faAccId = randomUUID(), accumAccId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position, is_active, version)
+         VALUES ($1, $3, '1500', 'Fixed Assets', 'asset', 'debit', 'SAR', true, false, true, 1),
+                ($2, $3, '1590', 'Accumulated Depreciation', 'asset', 'credit', 'SAR', true, false, true, 1)`,
+        [faAccId, accumAccId, env.aeA]);
+      for (const [key, accountId] of [["fixed_asset_control", faAccId], ["accumulated_depreciation", accumAccId], ["ar_control", arAccId], ["ap_control", env.apAccA], ["inventory_control", env.invAccA], ["cash_control", cashAccId]] as const) {
+        await db.adminExec.query(
+          `INSERT INTO public.posting_maps (accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+           VALUES ($1, $2, $3, true, $4)`, [env.aeA, key, accountId, env.ownerA]);
+      }
       const api = buildApp(db.runner, "m50p");
       const base = `/api/v1/entities/${env.aeA}`;
       const transition = (action: string, key: string) => api("POST", `${base}/expenses/${docId}/transition`, env.aeA, "tok-m45-checker-a",
@@ -1102,6 +1128,11 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       const activated = await api("POST", `${base}/approval-workflows/${workflowId}/activate`, env.aeA, "tok-m45-owner-a", { expected_version: 1 }, "m50p-activate", 1);
       assert.equal(activated.status, 200, JSON.stringify(activated.json));
       const docId = await seedPendingDoc(db.adminExec, env, "expense_claim", "M50-POST");
+      await db.adminExec.query(
+        `INSERT INTO public.expense_claim_lines (id, accounting_entity_id, expense_id, line_no, expense_account_id, description,
+           amount_minor, tax_minor, is_tax_recoverable, recoverable_tax_minor, non_recoverable_tax_minor)
+         VALUES ($1, $2, $3, 1, $4, 'Travel Expense', 1800, 0, false, 0, 0)`,
+        [randomUUID(), env.aeA, docId, env.expAccA]);
       for (const action of ["approve", "post"]) {
         const early = await transition(action, `m50p-early-${action}`);
         assert.equal(early.status, 409, JSON.stringify(early.json));
@@ -1113,8 +1144,23 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       const decided = await api("POST", `${base}/approvals/${instanceId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve" }, "m50p-decide");
       assert.equal(decided.status, 200, JSON.stringify(decided.json));
       const posted = await transition("post", "m50p-post");
-      assert.doesNotMatch(JSON.stringify(posted.json), /M50_DIRECT_PATH_BLOCKED/);
-      console.log("M50_POST_AFTER_CHAIN", posted.status, JSON.stringify(posted.json));
+      assert.equal(posted.status, 200, JSON.stringify(posted.json));
+      const replay = await transition("post", "m50p-post-again");
+      assert.equal(replay.status, 409, JSON.stringify(replay.json));
+      const journal = await db.adminExec.query<{journals:number;net:string}>(
+        `SELECT (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
+                (SELECT coalesce(sum(base_amount_minor),0)::text FROM public.postings WHERE accounting_entity_id=$1) AS net`,[env.aeA]);
+      assert.equal(journal.rows[0]?.journals, 1, "Expense must post exactly one journal entry");
+      assert.equal(journal.rows[0]?.net, "0");
+      const recon = await api("GET", `${base}/reconciliation/subledger-to-gl`, env.aeA, "tok-m45-owner-a");
+      assert.equal(recon.status, 200, JSON.stringify(recon.json));
+      const report = recon.json["data"] as { overall_status: string; rows: Array<{ subledger_code: string; variance_minor: string; reconciled: boolean }> };
+      assert.equal(report.overall_status, "RECONCILED", JSON.stringify(report));
+      assert.deepEqual(report.rows.map((r) => [r.subledger_code, r.variance_minor]), [["AR","0"],["AP","0"],["INVENTORY","0"],["CASH","0"]]);
+      const fixedAssets = await api("GET", `${base}/reports/fixed-assets-reconciliation`, env.aeA, "tok-m45-owner-a");
+      assert.equal(fixedAssets.status, 200, JSON.stringify(fixedAssets.json));
+      const fa = fixedAssets.json["data"] as { variance_minor: string; reconciled: boolean };
+      assert.deepEqual([fa.variance_minor, fa.reconciled], ["0", true], JSON.stringify(fa));
     } finally {
       await db.close();
     }
@@ -1260,4 +1306,193 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     }
   });
 
+  // Shared setup for the short M50 cases below: fresh DB, seeded tenant, one activated expense_claim workflow.
+  async function setupM50Expense(tag: string, stages: number, minAmountMinor = "0") {
+    const db = await createIsolatedDb(tag);
+    await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+    const env = await seedBaseTenant(db.adminExec, tag);
+    const api = buildApp(db.runner, tag);
+    const base = `/api/v1/entities/${env.aeA}`;
+    const created = await api("POST", `${base}/approval-workflows`, env.aeA, "tok-m45-owner-a", {
+      workflow_code: "M50-SHORT", document_type: "expense_claim", min_amount_minor: minAmountMinor,
+      steps: Array.from({ length: stages }, () => ({ required_role_code: "admin" })),
+    }, `${tag}-create`);
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const workflowId = String((created.json["data"] as Record<string, unknown>)["id"]);
+    const activated = await api("POST", `${base}/approval-workflows/${workflowId}/activate`, env.aeA, "tok-m45-owner-a", { expected_version: 1 }, `${tag}-activate`, 1);
+    assert.equal(activated.status, 200, JSON.stringify(activated.json));
+    const docId = await seedPendingDoc(db.adminExec, env, "expense_claim", tag.toUpperCase());
+    const submit = async (token: string) => {
+      const res = await api("POST", `${base}/approvals/submit`, env.aeA, token, { document_type: "expense_claim", document_id: docId }, `${tag}-submit`);
+      assert.equal(res.status, 201, JSON.stringify(res.json));
+      return res.json["data"] as Record<string, unknown>;
+    };
+    const decide = (id: string, token: string, decision: "approve" | "reject", key: string) =>
+      api("POST", `${base}/approvals/${id}/decide`, env.aeA, token, { decision, note: key }, `${tag}-${key}`);
+    const post = (id: string, key: string) => api("POST", `${base}/expenses/${id}/transition`, env.aeA, "tok-m45-checker-a",
+      { command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: { action: "post", confirm_post: true } }, `${tag}-${key}`);
+    const glRows = async () => (await db.adminExec.query<{ n: number }>(
+      `SELECT ((SELECT count(*) FROM public.journal_entries WHERE accounting_entity_id=$1) +
+               (SELECT count(*) FROM public.postings WHERE accounting_entity_id=$1))::int AS n`, [env.aeA])).rows[0]?.n;
+    return { db, env, api, base, docId, submit, decide, post, glRows };
+  }
+
+  it("7) P0-1: an incomplete M50 chain cannot be posted", async () => {
+    const t = await setupM50Expense("m50p01", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      const stageOne = await t.decide(String(first["id"]), "tok-m45-checker-a", "approve", "stage-one");
+      assert.equal(stageOne.status, 200, JSON.stringify(stageOne.json));
+      const pending = await t.post(t.docId, "post-pending");
+      assert.equal(pending.status, 409, JSON.stringify(pending.json));
+      assert.match(JSON.stringify(pending.json), /M50_DIRECT_PATH_BLOCKED/);
+
+      // No pending row, only an approved final step: exercises the per-chain completeness check itself.
+      const orphanDocId = await seedPendingDoc(t.db.adminExec, t.env, "expense_claim", "M50P01-ORPHAN");
+      await t.db.adminExec.query(
+        `INSERT INTO public.approval_instances
+         SELECT (jsonb_populate_record(NULL::public.approval_instances,
+                  to_jsonb(a) || jsonb_build_object('id', $2::text, 'entity_id', $3::text, 'chain_id', $4::text, 'step_order', 2))).*
+         FROM public.approval_instances a WHERE a.accounting_entity_id=$1 AND a.status='approved' LIMIT 1`,
+        [t.env.aeA, randomUUID(), orphanDocId, randomUUID()]);
+      const orphan = await t.post(orphanDocId, "post-orphan");
+      assert.equal(orphan.status, 409, JSON.stringify(orphan.json));
+      assert.match(JSON.stringify(orphan.json), /M50_DIRECT_PATH_BLOCKED/);
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("8) D5: neither the submitter nor the document creator can approve a stage", async () => {
+    const t = await setupM50Expense("m50d05", 1);
+    try {
+      const first = await t.submit("tok-m45-checker-a");
+      for (const token of ["tok-m45-checker-a", "tok-m45-owner-a"]) {
+        const self = await t.decide(String(first["id"]), token, "approve", `self-${token}`);
+        assert.equal(self.status, 409, JSON.stringify(self.json));
+        assert.match(JSON.stringify(self.json), /SELF_APPROVAL_FORBIDDEN/);
+      }
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("9) D8: rejecting a stage ends the chain, is audited and leaves GL untouched", async () => {
+    const t = await setupM50Expense("m50d08", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      const rejected = await t.decide(String(first["id"]), "tok-m45-checker-a", "reject", "reject");
+      assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+      const rows = await t.db.adminExec.query<{ status: string }>(
+        `SELECT status FROM public.approval_instances WHERE accounting_entity_id=$1 AND entity_id=$2::uuid`, [t.env.aeA, t.docId]);
+      assert.deepEqual(rows.rows.map((r) => r.status), ["rejected"], "No next stage may be opened");
+      const audit = await t.db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs WHERE accounting_entity_id=$1 AND entity_id=$2 AND action='approval.rejected'`,
+        [t.env.aeA, String(first["id"])]);
+      assert.equal(audit.rows[0]?.cnt, 1);
+      const posted = await t.post(t.docId, "post-rejected");
+      assert.equal(posted.status, 409, JSON.stringify(posted.json));
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("10) D9: with no matching active workflow, M45 single-stage approval still works", async () => {
+    const t = await setupM50Expense("m50d09", 2, "100000");
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      const approved = await t.decide(String(first["id"]), "tok-m45-checker-a", "approve", "approve");
+      assert.equal(approved.status, 200, JSON.stringify(approved.json));
+      const rows = await t.db.adminExec.query<{ status: string; workflow_id: string | null }>(
+        `SELECT status, workflow_id FROM public.approval_instances WHERE accounting_entity_id=$1 AND entity_id=$2::uuid`, [t.env.aeA, t.docId]);
+      assert.deepEqual(rows.rows.map((r) => [r.status, r.workflow_id]), [["approved", null]]);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  async function addWorkflow(t: Awaited<ReturnType<typeof setupM50Expense>>, code: string, docType: ApprovalDocumentType, min: string, stages: number) {
+    const created = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
+      workflow_code: code, document_type: docType, min_amount_minor: min,
+      steps: Array.from({ length: stages }, () => ({ required_role_code: "admin" })),
+    }, `${code}-create`);
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const id = String((created.json["data"] as Record<string, unknown>)["id"]);
+    const res = await t.api("POST", `${t.base}/approval-workflows/${id}/activate`, t.env.aeA, "tok-m45-owner-a", { expected_version: 1 }, `${code}-activate`, 1);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+  }
+  const chainOf = async (t: Awaited<ReturnType<typeof setupM50Expense>>, docId: string) => (await t.db.adminExec.query<{ id: string; status: string; total_steps: number; base: string | null }>(
+    `SELECT id, status, total_steps, snapshot_amount_base_minor::text AS base FROM public.approval_instances
+      WHERE accounting_entity_id=$1 AND entity_id=$2::uuid ORDER BY step_order`, [t.env.aeA, docId])).rows;
+
+  it("11) P0-2: direct approval paths of the remaining document types are blocked with 409", async () => {
+    const t = await setupM50Expense("m50p02", 1);
+    try {
+      const cases: ReadonlyArray<readonly [ApprovalDocumentType, (id: string) => string, Record<string, unknown>]> = [
+        ["supplier_invoice", (id) => `supplier-invoices/${id}/approve`, {}],
+        ["supplier_payment", (id) => `payments/${id}/approve`, {}],
+        ["stock_transfer", (id) => `transfers/${id}/approve`, { reserve_stock: true }],
+        ["depreciation_run", (id) => `depreciation-runs/${id}/transition`, { action: "approve" }],
+        ["fx_revaluation", (id) => `fx-revaluations/${id}/transition`, { action: "approve" }],
+        ["remittance_change_request", (id) => `suppliers/remittance-change-requests/${id}/review`, { decision: "approve", review_note: "direct attempt" }],
+      ];
+      for (const [docType, path, payload] of cases) {
+        await addWorkflow(t, `P02-${docType}`.slice(0, 64), docType, "0", 1);
+        const docId = await seedPendingDoc(t.db.adminExec, t.env, docType, `P02-${docType}`);
+        const res = await t.api("POST", `${t.base}/${path(docId)}`, t.env.aeA, "tok-m45-checker-a",
+          { command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload }, `p02-${docType}`);
+        assert.equal(res.status, 409, `${docType}: ${JSON.stringify(res.json)}`);
+        assert.match(JSON.stringify(res.json), /M50_DIRECT_PATH_BLOCKED/, docType);
+      }
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("12) D6: highest matching threshold, base-currency conversion and null amount", async () => {
+    const t = await setupM50Expense("m50d06", 1);
+    try {
+      await addWorkflow(t, "D06-HIGH", "expense_claim", "1000", 2);
+      await addWorkflow(t, "D06-FOREIGN", "expense_claim", "5000", 1);
+      await t.submit("tok-m45-owner-a");
+      assert.equal((await chainOf(t, t.docId))[0]?.total_steps, 2);
+
+      // 1800 USD * 3.75 = 6750 SAR: only the converted amount reaches the 5000 threshold.
+      const usdId = await seedPendingDoc(t.db.adminExec, t.env, "expense_claim", "D06-USD");
+      await t.db.adminExec.query(`UPDATE public.expenses SET currency_code='USD', exchange_rate=3.75 WHERE id=$1::uuid`, [usdId]);
+      await addWorkflow(t, "D06-RATE-ZERO", "exchange_rate_proposal", "0", 1);
+      await addWorkflow(t, "D06-RATE-ONE", "exchange_rate_proposal", "1", 2);
+      const nullId = await seedPendingDoc(t.db.adminExec, t.env, "exchange_rate_proposal", "D06-NULL");
+      for (const [docType, docId] of [["expense_claim", usdId], ["exchange_rate_proposal", nullId]] as const) {
+        const res = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a", { document_type: docType, document_id: docId }, `d06-${docType}`);
+        assert.equal(res.status, 201, JSON.stringify(res.json));
+      }
+      const usd = (await chainOf(t, usdId))[0];
+      assert.deepEqual([usd?.total_steps, usd?.base], [1, "6750"]);
+      const noAmount = (await chainOf(t, nullId))[0];
+      assert.deepEqual([noAmount?.total_steps, noAmount?.base], [1, null]);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("13) D7: a document changed mid-chain cannot be approved on the stale snapshot", async () => {
+    const t = await setupM50Expense("m50d07", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      const stageOne = await t.decide(String(first["id"]), "tok-m45-checker-a", "approve", "stage-one");
+      assert.equal(stageOne.status, 200, JSON.stringify(stageOne.json));
+      await t.db.adminExec.query(`UPDATE public.expenses SET amount_minor=999999, version=version+1 WHERE id=$1::uuid`, [t.docId]);
+      const next = (await chainOf(t, t.docId)).find((r) => r.status === "pending");
+      const res = await t.decide(String(next?.id), "tok-m45-checker-a2", "approve", "stage-two");
+      assert.equal(res.status, 409, JSON.stringify(res.json));
+      assert.match(JSON.stringify(res.json), /APPROVAL_DOCUMENT_SNAPSHOT_STALE/);
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
 });

@@ -4158,7 +4158,7 @@ export class MizanWebApiClient {
     return this.requestJson<ApprovalWorkflowRecord>(
       "PATCH",
       `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows/${encodeURIComponent(workflowId)}`,
-      { accountingEntityId: aeId, payload, idempotencyKey: generateIdempotencyKey(), wrapCommandEnvelope: false }
+      { accountingEntityId: aeId, payload, idempotencyKey: generateIdempotencyKey(), expectedVersion: payload.expected_version, wrapCommandEnvelope: false }
     );
   }
 
@@ -4166,7 +4166,7 @@ export class MizanWebApiClient {
     return this.requestJson<ApprovalWorkflowRecord>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows/${encodeURIComponent(workflowId)}/${active ? "activate" : "deactivate"}`,
-      { accountingEntityId: aeId, payload: { expected_version: expectedVersion }, idempotencyKey: generateIdempotencyKey(), wrapCommandEnvelope: false }
+      { accountingEntityId: aeId, payload: { expected_version: expectedVersion }, idempotencyKey: generateIdempotencyKey(), expectedVersion, wrapCommandEnvelope: false }
     );
   }
 

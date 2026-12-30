@@ -172,6 +172,8 @@ BEGIN
    WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
      AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL AND ai.status='pending' LIMIT 1;
   IF v_chain_id IS NULL THEN RETURN NEW; END IF;
+  -- A rejection ends the chain at any stage; only the unified inbox transaction sets this local marker.
+  IF v_target_status='rejected' AND current_setting('mizan.m50_rejection_chain_id',true)=v_chain_id::text THEN RETURN NEW; END IF;
   v_marker:=current_setting('mizan.m50_finalization_chain_id',true);
   IF v_marker IS NULL OR v_marker<>v_chain_id::text OR NOT EXISTS(
     SELECT 1 FROM public.approval_instances cur

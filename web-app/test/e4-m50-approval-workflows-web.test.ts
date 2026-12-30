@@ -4,7 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient } from "../src/api/mizanApiClient";
 import { ApprovalWorkflowsView } from "../src/components/governance/ApprovalWorkflowsView";
-import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
+import { computeCanonicalRequestHashV1, createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
 const AE_ID="11111111-1111-4111-8111-111111111111";
 const ownerContext={...createEmptyTenantContext(),accountingEntityId:AE_ID,actorRoleCode:"owner" as const,
@@ -59,4 +59,10 @@ test("M50 API client sends tenant-scoped workflow routes, idempotency and mandat
   assert.equal(JSON.parse(calls[2]!.body).expected_version,1);
   assert.equal(JSON.parse(calls[3]!.body).expected_version,2);
   assert.equal(JSON.parse(calls[4]!.body).expected_version,3);
+  // The server hashes expected_version on update/activate/deactivate; a mismatch is HTTP 422.
+  for(const call of calls.slice(2)){
+    const body=JSON.parse(call.body);
+    assert.equal(call.headers.get("X-Request-Hash"),await computeCanonicalRequestHashV1({
+      method:call.method,path:new URL(call.url).pathname,accountingEntityId:AE_ID,payload:body,expectedVersion:body.expected_version}));
+  }
 });

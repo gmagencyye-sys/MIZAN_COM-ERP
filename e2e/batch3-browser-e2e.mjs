@@ -3095,10 +3095,11 @@ async function main() {
     const m50WorkflowRow = checkerPage.locator('[data-testid^="approval-workflow-row-"]').filter({ hasText: m50WorkflowCode });
     await m50WorkflowRow.waitFor();
     await checkerPage.once("dialog", (dialog) => dialog.accept());
-    await Promise.all([
-      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/activate") && r.status() === 200),
+    const [m50ActivateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/activate")),
       m50WorkflowRow.getByTestId("approval-workflow-activate").click(),
     ]);
+    assert.equal(m50ActivateResponse.status(), 200, `M50 activate failed: ${await m50ActivateResponse.text()}`);
     await checkerPage.waitForFunction((code) => {
       const row = [...document.querySelectorAll('[data-testid^="approval-workflow-row-"]')].find((el) => el.textContent?.includes(code));
       return Boolean(row?.textContent?.includes("Active"));
