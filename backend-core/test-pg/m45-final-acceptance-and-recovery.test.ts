@@ -1084,4 +1084,144 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       await db.close();
     }
   });
+
+  it("5) M50 two-stage chain is atomic, blocks P0 bypasses, pins in-flight state and posts the final decision once", async () => {
+    const db = await createIsolatedDb("m50-chain");
+    try {
+      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 41);
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "m50");
+      const api = buildApp(db.runner, "m50");
+
+      const created = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows`, env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-FXP-CHAIN", document_type: "exchange_rate_proposal", min_amount_minor: "0",
+        steps: [{ required_role_code: "admin" }, { required_role_code: "admin" }],
+      }, "m50-create-workflow");
+      assert.equal(created.status, 201, JSON.stringify(created.json));
+      const workflow = created.json["data"] as Record<string, unknown>;
+      const workflowId = String(workflow["id"]);
+      assert.equal(workflow["version"], 1);
+      assert.equal(workflow["is_active"], false);
+
+      const stale = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows/${workflowId}/activate`, env.aeA, "tok-m45-owner-a",
+        { expected_version: 2 }, "m50-stale-activate", 2);
+      assert.equal(stale.status, 409);
+
+      const activated = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows/${workflowId}/activate`, env.aeA, "tok-m45-owner-a",
+        { expected_version: 1 }, "m50-activate", 1);
+      assert.equal(activated.status, 200, JSON.stringify(activated.json));
+      assert.equal(((activated.json["data"] as Record<string, unknown>)["version"]), 2);
+
+      const insufficient = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows`, env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-THREE-STAGE", document_type: "exchange_rate_proposal", min_amount_minor: "1",
+        steps: [{required_role_code:"admin"},{required_role_code:"admin"},{required_role_code:"admin"}],
+      }, "m50-create-three");
+      assert.equal(insufficient.status, 201);
+      const threeId = String((insufficient.json["data"] as Record<string, unknown>)["id"]);
+      const insufficientActivation = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows/${threeId}/activate`, env.aeA, "tok-m45-owner-a",
+        {expected_version:1}, "m50-activate-three", 1);
+      assert.equal(insufficientActivation.status, 409, "Three admin stages exceed two active eligible admins");
+
+      const duplicate = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows`, env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-DUPLICATE-THRESHOLD", document_type: "exchange_rate_proposal", min_amount_minor: "0",
+        steps: [{required_role_code:"admin"}],
+      }, "m50-create-duplicate");
+      assert.equal(duplicate.status, 201);
+      const duplicateId = String((duplicate.json["data"] as Record<string, unknown>)["id"]);
+      const duplicateActivation = await api("POST", `/api/v1/entities/${env.aeA}/approval-workflows/${duplicateId}/activate`, env.aeA, "tok-m45-owner-a",
+        {expected_version:1}, "m50-activate-duplicate", 1);
+      assert.equal(duplicateActivation.status, 409, "Partial unique active threshold must reject duplicate");
+
+      const docId = await seedPendingDoc(db.adminExec, env, "exchange_rate_proposal", "M50-CHAIN");
+      const submitted = await api("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a",
+        {document_type:"exchange_rate_proposal",document_id:docId,note:"Two-stage M50 test"}, "m50-submit");
+      assert.equal(submitted.status, 201, JSON.stringify(submitted.json));
+      const firstId = String((submitted.json["data"] as Record<string, unknown>)["id"]);
+      const firstDecision = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${firstId}/decide`, env.aeA, "tok-m45-checker-a",
+        {decision:"approve",note:"Stage one"}, "m50-stage-one");
+      assert.equal(firstDecision.status, 200, JSON.stringify(firstDecision.json));
+      const firstData = firstDecision.json["data"] as Record<string, unknown>;
+      assert.equal(firstData["step_order"], 1);
+      assert.equal(firstData["total_steps"], 2);
+
+      const chainRows = await db.adminExec.query<{id:string;status:string;step_order:number;workflow_id:string;chain_id:string}>(
+        `SELECT id,status,step_order,workflow_id,chain_id FROM public.approval_instances
+         WHERE accounting_entity_id=$1 AND entity_id=$2::uuid ORDER BY step_order`,[env.aeA,docId]);
+      assert.equal(chainRows.rows.length,2,"Stage 1 decision and next pending stage must commit atomically");
+      assert.equal(chainRows.rows[0]?.status,"approved");
+      assert.equal(chainRows.rows[1]?.status,"pending");
+      assert.equal(chainRows.rows[1]?.step_order,2);
+      assert.equal(chainRows.rows[0]?.chain_id,chainRows.rows[1]?.chain_id);
+      const noInterimPosting = await db.adminExec.query<{journals:number;postings:number;rates:number}>(
+        `SELECT (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
+                (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings,
+                (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates`,[env.aeA]);
+      assert.equal(noInterimPosting.rows[0]?.journals,0);
+      assert.equal(noInterimPosting.rows[0]?.postings,0);
+      assert.equal(noInterimPosting.rows[0]?.rates,0,"Intermediate stage must not invoke the native final approval service");
+
+      const direct = await api("POST",`/api/v1/entities/${env.aeA}/exchange-rate-proposals/${docId}/review`,env.aeA,"tok-m45-checker-a",
+        {decision:"approve",note:"Attempt direct bypass"},"m50-p0-direct");
+      assert.equal(direct.status,409,"P0-2 direct route must fail closed while a chain is pending");
+
+      const deactivated = await api("POST",`/api/v1/entities/${env.aeA}/approval-workflows/${workflowId}/deactivate`,env.aeA,"tok-m45-owner-a",
+        {expected_version:2},"m50-deactivate-inflight",2);
+      assert.equal(deactivated.status,200);
+      await db.adminExec.query(
+        `UPDATE public.accounting_entities SET feature_flags=COALESCE(feature_flags,'{}'::jsonb)||'{"approval_workflows_enabled":false}'::jsonb WHERE id=$1`,
+        [env.aeA]
+      );
+
+      const repeatedApprover = await api("POST",`/api/v1/entities/${env.aeA}/approvals/${chainRows.rows[1]!.id}/decide`,env.aeA,"tok-m45-checker-a",
+        {decision:"approve",note:"Repeat stage one actor"},"m50-repeat-approver");
+      assert.equal(repeatedApprover.status,409,"A prior approver cannot approve another stage in the same chain");
+
+      const finalDecision = await api("POST",`/api/v1/entities/${env.aeA}/approvals/${chainRows.rows[1]!.id}/decide`,env.aeA,"tok-m45-checker-a2",
+        {decision:"approve",note:"Final stage"}, "m50-stage-two");
+      assert.equal(finalDecision.status,200,JSON.stringify(finalDecision.json));
+      const finalData=finalDecision.json["data"] as Record<string,unknown>;
+      assert.equal(finalData["step_order"],2);
+      assert.equal(finalData["total_steps"],2);
+      assert.equal(finalData["status"],"approved");
+
+      const finalRows=await db.adminExec.query<{status:string;step_order:number;checker_user_id:string|null}>(
+        `SELECT status,step_order,checker_user_id FROM public.approval_instances
+         WHERE accounting_entity_id=$1 AND entity_id=$2::uuid ORDER BY step_order`,[env.aeA,docId]);
+      assert.deepEqual(finalRows.rows.map(x=>x.status),["approved","approved"]);
+      assert.equal(finalRows.rows[0]?.checker_user_id,env.checkerA);
+      assert.equal(finalRows.rows[1]?.checker_user_id,env.checkerA2);
+      const rates=await db.adminExec.query<{cnt:number}>(
+        `SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id=$1`,[env.aeA]);
+      assert.equal(rates.rows[0]?.cnt,1,"Final stage must invoke native exchange-rate approval exactly once");
+      const audit=await db.adminExec.query<{cnt:number}>(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs a JOIN public.approval_instances ai ON ai.id=a.entity_id
+         WHERE ai.accounting_entity_id=$1 AND ai.chain_id=$2::uuid AND a.action='approval.approved'`,
+        [env.aeA,chainRows.rows[0]!.chain_id]);
+      assert.equal(audit.rows[0]?.cnt,2,"Every stage decision must be audited");
+
+      await assert.rejects(
+        db.adminExec.query(`UPDATE public.approval_instances SET decision_note='tamper' WHERE id=$1`,[chainRows.rows[0]!.id]),
+        /resolved approval instances are immutable/i
+      );
+      await assert.rejects(
+        db.adminExec.query(`DELETE FROM public.approval_instances WHERE id=$1`,[chainRows.rows[0]!.id]),
+        /resolved approval instances are immutable/i
+      );
+      await assert.rejects(
+        db.adminExec.query(`UPDATE public.approval_steps SET required_role_code='owner' WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid`,[env.aeA,workflowId]),
+        /immutable after activation or first use/i
+      );
+      await assert.rejects(
+        db.adminExec.query(`DELETE FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid`,[env.aeA,workflowId]),
+        /cannot be deleted/i
+      );
+      const forcedRls=await db.adminExec.query<{cnt:number}>(
+        `SELECT count(*)::int AS cnt FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relkind='r' AND c.relforcerowsecurity=true`);
+      assert.equal(forcedRls.rows[0]?.cnt,152);
+    } finally {
+      await db.close();
+    }
+  });
+
 });

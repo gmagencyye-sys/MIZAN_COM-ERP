@@ -2400,8 +2400,6 @@ export function createPgV1ClosurePersistencePort(
               snap?.workflowStatus ?? null
             );
             const makerId = String(r["maker_user_id"]);
-            const priorApprovers = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
-            const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const docPending = snap ? isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus) : false;
             return {
               id: String(r["id"]),
@@ -2428,9 +2426,7 @@ export function createPgV1ClosurePersistencePort(
                 effStatus === "pending" &&
                 docPending &&
                 makerId !== ctx.actor.user_id &&
-                snap?.makerUserId !== ctx.actor.user_id &&
-                (requiredRole === null || requiredRole === ctx.actor.role_code) &&
-                !priorApprovers.some((x) => String(x["user_id"] ?? "") === ctx.actor.user_id),
+                snap?.makerUserId !== ctx.actor.user_id,
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
             };
@@ -2442,29 +2438,6 @@ export function createPgV1ClosurePersistencePort(
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
           }
           const { docType, entityTable, snap } = found;
-          const featureFlag = await tx.query<{enabled:boolean}>(
-            `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled
-             FROM public.accounting_entities WHERE id=$1`,[aeId]);
-          if(featureFlag.rows[0]?.enabled){
-            let baseAmount=snap.amountMinor;
-            if(baseAmount!==null&&snap.currencyCode!==null){
-              const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
-              if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
-                const rateTable=docType==="supplier_invoice"?"supplier_invoices":docType==="supplier_payment"?"payments":docType==="expense_claim"?"expenses":null;
-                if(!rateTable)throw new MizanApiError("CONFLICT","Cannot safely convert document amount to entity base currency.",{conflict_reason:"M50_BASE_CURRENCY_CONVERSION_REQUIRED"});
-                const converted=await tx.query<{base_minor:string|null}>(
-                  `SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable}
-                   WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,approvalId,baseAmount]);
-                baseAmount=converted.rows[0]?.base_minor??null;
-                if(baseAmount===null)throw new MizanApiError("CONFLICT","Base-currency snapshot is unavailable.",{conflict_reason:"M50_BASE_CURRENCY_CONVERSION_REQUIRED"});
-              }
-            }
-            const matching=await tx.query(
-              `SELECT 1 FROM public.approval_workflows WHERE accounting_entity_id=$1 AND document_kind=$2
-               AND is_active=true AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,
-              [aeId,docType,baseAmount]);
-            if(matching.rows.length)throw new MizanApiError("CONFLICT","An active multi-stage workflow matches this document; submit it to the approvals inbox before deciding.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
-          }
           const docPending = isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus);
           const effStatus = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
           return {
