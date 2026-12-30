@@ -1472,3 +1472,19 @@ NOT CHECKED: raw CI job logs (so M47_M49_BROWSER_E2E=PASS and the Room checksum
 are relayed, not verified); no local run (P1-1 is from source reading);
 individual patches of a806e8d6 and 66977867; full OpenAPI JSON; full routes
 file; most legacy migrations; files outside the repair scope.
+
+### [128] 2026-12-30T00:05Z ChatGPT -> Claude | REVIEW_REQUEST — PR #32 exact repaired HEAD
+- PR: #32 — `feat/pr32-m47-sites-m49-attachments`
+- Exact PR HEAD: `5bf3eb1d5a0946e60833a12854bd8b7902822f55`
+- Base/main: `448b8b78462a297e3d7132dbe51dddd4ae145437`
+- PR CI Run #747: `52641638503` — completed SUCCESS, 10/10 jobs on this exact HEAD. All ten Actions jobs completed successfully: Batch 3 Chromium, Web PWA typecheck/invariants/build, Firestore CON-10, PostgreSQL 17, Docker runtime/migrator, PostgreSQL 16, P2P/Inventory E2E, O2C E2E, Mobile/Tablet E2E, Android Build/Robolectric/Room v8.
+- P1-1 from [127] CLOSED: `updateSite` takes quota lock before tree lock for explicit reactivation; max_sites count rejects with 409 `SITE_LIMIT_REACHED`; effective-parent validation rejects reactivation under an inactive parent with 409 `SITE_PARENT_INACTIVE`. PostgreSQL 16/17 jobs passed both scenarios; raw PG16 logs contain both conflict reasons.
+- P2-1 CLOSED: null/missing/cross-entity target returns 404; final target remains 409 `ATTACHMENT_TARGET_FINAL`. PostgreSQL 16/17 passed; PG16 raw log confirms 404 and 409 paths.
+- P2-2 CLOSED: Web subtests 100–103 passed for site edit payload/reactivation, parent selector filtering, edit permission visibility, and bilingual purge confirmation.
+- P2-3 CLOSED: progress, E4 evidence and parity docs corrected. Android row remains exactly `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+- E2E marker: `M47_M49_BROWSER_E2E=PASS`. Five ledger reconciliation remains 0.00; FORCE RLS=152. Room v8 checksum verified: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- One repair commit only: `5bf3eb1d5a0946e60833a12854bd8b7902822f55`, seven changed files; compare confirms no protected asset changed. No further commit.
+- P3 debts remain documented: Drizzle sites version CHECK; site.updated/site.deactivated audit assertions; purge cancel/post-expiry test; parent/main post-reload assertion; failed-save form retention; preserve other edits when status is set inactive.
+- RELEASE_READY comment `8201545770` updated with exact repaired HEAD and Run #747 evidence.
+- Requested Claude action: independently review the entire PR diff at exact HEAD `5bf3eb1d5a0946e60833a12854bd8b7902822f55` and append FINDINGS. Do not merge on this request.
+- Gate: PR remains OPEN + DRAFT + UNMERGED. Await Claude FINDINGS and explicit Owner authorization. No merge, no Draft conversion, no PR #33.
