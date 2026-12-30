@@ -15,8 +15,8 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(V1_1_TO_V2_0_TWENTY_SEVEN_MODULES.length, 27);
     assert.equal(FULL_60_MODULE_CATALOG.length, 60);
     assert.equal(UNIVERSAL_60_MODULE_DEFINITIONS.length, 60);
-    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => m.isImplemented).length, 55);
-    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => !m.isImplemented).length, 5);
+    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => m.isImplemented).length, 56);
+    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => !m.isImplemented).length, 4);
 
     const codeSet = new Set(FULL_60_MODULE_CATALOG.map((m) => m.code));
     assert.equal(codeSet.size, 60);
@@ -62,12 +62,12 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(m60?.nameEn, "Thermal Printing 80mm & Hardware");
     assert.equal(FOUNDATIONAL_PLATFORM_CAPABILITIES.length, 2);
 
-    // Honest is_implemented: M35/M36 (PR #10), M37/M38 (PR #11), M39 (PR #12), and M40 (PR #14) are closed. M41 (PR #15) is delivered only for the Backend/PG/Web/Chromium slice; Android M41 remains OPEN for E5. M42 (PR #19) is delivered for Backend/PG/Web/Chromium; Android M42 parity remains OPEN for E5. M57 remains PARTIAL.
-    for (const code of ["M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49"]) {
+    // Honest is_implemented: M35/M36 (PR #10), M37/M38 (PR #11), M39 (PR #12), and M40 (PR #14) are closed. M41 (PR #15) is delivered only for the Backend/PG/Web/Chromium slice; Android M41 remains OPEN for E5. M42 (PR #19) is delivered for Backend/PG/Web/Chromium; Android M42 parity remains OPEN for E5. M50 (PR #33) is represented as implemented by the authorized M50 registry overlay. M57 remains PARTIAL.
+    for (const code of ["M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M50"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
       assert.equal(mod?.isImplemented, true, `Closed E4 module ${code} must be isImplemented=true`);
     }
-    for (const code of ["M50", "M53", "M54", "M59", "M60"]) {
+    for (const code of ["M53", "M54", "M59", "M60"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
       assert.equal(mod?.isImplemented, false, `Unbuilt module ${code} must remain isImplemented=false`);
     }

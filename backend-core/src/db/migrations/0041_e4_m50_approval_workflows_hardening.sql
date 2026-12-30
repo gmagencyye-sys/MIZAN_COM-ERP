@@ -1,3 +1,18 @@
+-- M50 registry state is a forward-only overlay; historical migration 0023 remains immutable.
+DO $$
+DECLARE v_updated integer;
+BEGIN
+  UPDATE public.universal_modules_registry
+     SET is_implemented = true
+   WHERE module_code = 'M50' AND is_implemented = false;
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  IF v_updated <> 1 AND NOT EXISTS (
+    SELECT 1 FROM public.universal_modules_registry WHERE module_code = 'M50' AND is_implemented = true
+  ) THEN
+    RAISE EXCEPTION 'M50_REGISTRY_IMPLEMENTATION_OVERLAY_FAILED: expected exactly one M50 registry row';
+  END IF;
+END $$;
+
 -- MIZAN ERP — Forward-only Migration 0041: M50 approval workflow hardening
 -- Extends existing tenant tables only. No new public tables; FORCE RLS count remains 152.
 

@@ -266,6 +266,10 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     resolve(__dirname, "../src/db/migrations/0029_e4_e5_rbac_catalog_expansion.sql"),
     "utf8"
   );
+  const sql0041 = readFileSync(
+    resolve(__dirname, "../src/db/migrations/0041_e4_m50_approval_workflows_hardening.sql"),
+    "utf8"
+  );
   const tupleRegex =
     /^\s*\((\d+),\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'(\[[^\]]*\])'::jsonb,\s*(true|false)\)[,;]?$/gm;
   const sqlModules: {
@@ -337,6 +341,8 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   );
 
   const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M56"]);
+  const implementedBy0041 = new Set(["M50"]);
+  assert.ok(sql0041.includes("UPDATE public.universal_modules_registry"), "0041 must forward-overlay M50 implementation state");
   for (const sqlMod of sqlModules) {
     const tsMod = getCrosswalkByFunctionalId(sqlMod.id);
     assert.ok(tsMod, `Missing TS definition for SQL module ${sqlMod.id}`);
@@ -381,6 +387,9 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     }
     if (closedPost0023.has(tsMod.module_code)) {
       assert.equal(tsMod.is_implemented, true, `Post-0023 closed module ${tsMod.module_code} must be is_implemented=true`);
+    } else if (implementedBy0041.has(tsMod.module_code)) {
+      assert.equal(sqlMod.implemented, false, `0023 historical seed for ${tsMod.module_code} must remain unchanged`);
+      assert.equal(tsMod.is_implemented, true, `0041 forward overlay for ${tsMod.module_code} must be is_implemented=true`);
     } else {
       assert.equal(sqlMod.implemented, tsMod.is_implemented, `Unexpected is_implemented drift for ${tsMod.module_code}`);
     }

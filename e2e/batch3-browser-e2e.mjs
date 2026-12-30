@@ -3042,7 +3042,7 @@ async function main() {
     assert.equal(m45PendingCheck.approvedAudits, 0, "No approval.approved audit event may exist before Checker approves");
 
     await checkerPage.getByTestId("locale-toggle-btn").click();
-    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes("صندوق الاعتمادات الموحد"));
+    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes("صندوق الاعتمادات الموحّد"));
     await syncPageToTab(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
     await Promise.all([
