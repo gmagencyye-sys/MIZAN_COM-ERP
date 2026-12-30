@@ -343,7 +343,6 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "approval.approve");
-    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"remittance_change_request",documentId:requestId});
     const port = requireP2pPort(persistence);
     const result = await port.reviewRemittanceChange({
       ctx,
@@ -726,7 +725,6 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "approval.approve");
-    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"supplier_invoice",documentId:invoiceId});
     const port = requireP2pPort(persistence);
     const result = await port.approveSupplierInvoice({
       ctx,
@@ -1036,7 +1034,6 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "approval.approve");
-    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"supplier_payment",documentId:paymentId});
     const port = requireP2pPort(persistence);
     const result = await port.approveSupplierPayment({
       ctx,
@@ -1235,7 +1232,6 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "approval.approve");
-    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"stock_transfer",documentId:transferId});
     const port = requireP2pPort(persistence);
     const result = await port.approveStockTransfer({
       ctx,

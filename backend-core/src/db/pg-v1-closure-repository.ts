@@ -2549,6 +2549,7 @@ export function createPgV1ClosurePersistencePort(
       const entityTable = mapApprovalDocumentTypeToTable(payload.document_type);
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
@@ -2738,6 +2739,7 @@ export function createPgV1ClosurePersistencePort(
         // Step 1: Pre-check idempotency + acquire locks in strict canonical global order:
         // pg_advisory_xact_lock(aeId, entityTable, docId) -> approval_instances FOR UPDATE -> source_document FOR UPDATE
         const pre = await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return { replay };
 
@@ -3209,6 +3211,7 @@ export function createPgV1ClosurePersistencePort(
 
         // Step 3: Idempotently finalize approval_instances + audit + idempotency reconciled against live source document
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           await acquireApprovalLockInTx(tx, aeId, pre.entityTable, pre.docId);
           const alreadyCommitted = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (alreadyCommitted) return alreadyCommitted;
