@@ -2505,6 +2505,49 @@ export function createPgV1ClosurePersistencePort(
             );
           }
 
+          const featureFlag = await tx.query<{ enabled: boolean }>(
+            `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean, true) AS enabled
+             FROM public.accounting_entities WHERE id=$1`, [aeId]);
+          let snapshotBaseAmount: string | null = snap.amountMinor;
+          if (snapshotBaseAmount !== null && snap.currencyCode !== null) {
+            const base = await tx.query<{ base_currency_code: string | null }>(
+              `SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`, [aeId]);
+            const baseCurrency = base.rows[0]?.base_currency_code ?? null;
+            if (baseCurrency && baseCurrency !== snap.currencyCode) {
+              const rateTable = payload.document_type === "supplier_invoice" ? "supplier_invoices"
+                : payload.document_type === "supplier_payment" ? "payments"
+                : payload.document_type === "expense_claim" ? "expenses" : null;
+              if (rateTable) {
+                const converted = await tx.query<{ base_minor: string | null }>(
+                  `SELECT round($3::numeric * exchange_rate)::bigint::text AS base_minor
+                   FROM public.${rateTable} WHERE accounting_entity_id=$1 AND id=$2::uuid`,
+                  [aeId, payload.document_id, snap.amountMinor]);
+                snapshotBaseAmount = converted.rows[0]?.base_minor ?? null;
+              } else snapshotBaseAmount = null;
+            }
+          }
+          if (!featureFlag.rows[0]?.enabled) snapshotBaseAmount = null;
+          const selectedWorkflow = featureFlag.rows[0]?.enabled
+            ? await tx.query<{ id: string }>(
+                `SELECT id FROM public.approval_workflows
+                 WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
+                   AND min_amount_minor <= COALESCE($3::bigint,0)
+                 ORDER BY min_amount_minor DESC LIMIT 1`,
+                [aeId, payload.document_type, snapshotBaseAmount])
+            : { rows: [] as { id: string }[] };
+          const workflowId = selectedWorkflow.rows[0]?.id ?? null;
+          const workflowSteps = workflowId
+            ? await tx.query<{ required_role_code: string }>(
+                `SELECT required_role_code FROM public.approval_steps
+                 WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,
+                [aeId, workflowId])
+            : { rows: [] as { required_role_code: string }[] };
+          if (workflowId && workflowSteps.rows.length === 0) {
+            throw new MizanApiError("CONFLICT", "Active approval workflow has no stages.", { conflict_reason: "WORKFLOW_STEPS_REQUIRED" });
+          }
+          const chainId = workflowId ? randomUUID() : null;
+          const totalSteps = workflowId ? workflowSteps.rows.length : 1;
+          const requiredRoleCode = workflowId ? workflowSteps.rows[0]!.required_role_code : null;
           const dupRes = await tx.query<{ id: string }>(
             `SELECT id FROM public.approval_instances
              WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid AND status = 'pending'
@@ -2519,10 +2562,13 @@ export function createPgV1ClosurePersistencePort(
 
           const ins = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.approval_instances (
-               accounting_entity_id, entity_table, entity_id, maker_user_id, status, decision_note, created_at_utc
-             ) VALUES ($1,$2,$3::uuid,$4::uuid,'pending',$5,$6::timestamptz)
+               accounting_entity_id, entity_table, entity_id, maker_user_id, status, decision_note, created_at_utc,
+               workflow_id, chain_id, step_order, total_steps, required_role_code,
+               snapshot_amount_base_minor, snapshot_document_version, version
+             ) VALUES ($1,$2,$3::uuid,$4::uuid,'pending',$5,$6::timestamptz,$7::uuid,$8::uuid,1,$9,$10,$11::bigint,$12::bigint,1)
              RETURNING id`,
-            [aeId, entityTable, payload.document_id, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
+            [aeId, entityTable, payload.document_id, ctx.actor.user_id, payload.note ?? null, nowUtcIso,
+              workflowId, chainId, totalSteps, requiredRoleCode, snapshotBaseAmount, snap.version]
           );
           const id = String(ins.rows[0]!["id"]);
           await appendAuditInTx(tx, {

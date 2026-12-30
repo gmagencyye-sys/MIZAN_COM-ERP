@@ -432,6 +432,11 @@ export const ApprovalInboxItemSchema = z.object({
   can_current_actor_decide: z.boolean(),
   supports_reject: z.boolean(),
   reject_block_reason: z.string().nullable(),
+  workflow_id: z.string().uuid().nullable().optional(),
+  chain_id: z.string().uuid().nullable().optional(),
+  step_order: z.number().int().positive().optional(),
+  total_steps: z.number().int().positive().optional(),
+  required_role_code: z.enum(["owner","admin"]).nullable().optional(),
 });
 
 export const ApprovalInboxListOutputSchema = z.object({
