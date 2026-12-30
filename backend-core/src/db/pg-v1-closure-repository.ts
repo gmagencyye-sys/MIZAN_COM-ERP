@@ -2722,6 +2722,7 @@ export function createPgV1ClosurePersistencePort(
         snap: NonNullable<Awaited<ReturnType<typeof loadDocumentSnapshotInTx>>>
       ): Promise<boolean> => {
         const subReqHash = computeSubReqHash(docType, docId);
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${subIdemKey}`]);
         const subReplay = await lookupIdemInTx(tx, aeId, subIdemKey, subReqHash, ctx.actor.user_id);
         if (!subReplay) return false;
         const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
