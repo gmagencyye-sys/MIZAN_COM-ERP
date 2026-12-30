@@ -1,0 +1,127 @@
+diff --git a/backend-core/src/db/migrations/0041_e4_m50_approval_workflows_hardening.sql b/backend-core/src/db/migrations/0041_e4_m50_approval_workflows_hardening.sql
+--- a/backend-core/src/db/migrations/0041_e4_m50_approval_workflows_hardening.sql
++++ b/backend-core/src/db/migrations/0041_e4_m50_approval_workflows_hardening.sql
+@@ -105,13 +105,13 @@ AS $$
+ DECLARE
+-  v_workflow_id uuid;
++  v_ids uuid[];
+ BEGIN
+-  v_workflow_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.workflow_id ELSE NEW.workflow_id END;
++  -- UPDATE checks both the old and the new parent, so a step cannot be re-parented out of a frozen workflow.
++  IF TG_OP = 'INSERT' THEN v_ids := ARRAY[NEW.workflow_id];
++  ELSIF TG_OP = 'DELETE' THEN v_ids := ARRAY[OLD.workflow_id];
++  ELSE v_ids := ARRAY[OLD.workflow_id, NEW.workflow_id];
++  END IF;
+   IF EXISTS (
+-    SELECT 1 FROM public.approval_workflows w
+-    WHERE w.id = v_workflow_id AND w.accounting_entity_id =
+-      CASE WHEN TG_OP = 'DELETE' THEN OLD.accounting_entity_id ELSE NEW.accounting_entity_id END
+-      AND w.is_active = true
++    SELECT 1 FROM public.approval_workflows w WHERE w.id = ANY(v_ids) AND w.is_active = true
+   ) OR EXISTS (
+-    SELECT 1 FROM public.approval_instances ai
+-    WHERE ai.workflow_id = v_workflow_id
++    SELECT 1 FROM public.approval_instances ai WHERE ai.workflow_id = ANY(v_ids)
+   ) THEN
+@@ -337,2 +337,27 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_m50_audit_workflow();
+ 
++CREATE OR REPLACE FUNCTION public.fn_m50_audit_workflow_step()
++RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
++DECLARE v_row public.approval_steps; v_actor uuid;
++BEGIN
++  IF TG_OP = 'DELETE' THEN v_row := OLD; ELSE v_row := NEW; END IF;
++  v_actor := public.fn_current_principal_id();
++  IF v_actor IS NULL THEN
++    IF current_user = 'mizan_app' THEN
++      RAISE EXCEPTION 'M50 workflow step changes require an authenticated principal' USING ERRCODE = '42501';
++    END IF;
++    RETURN NULL; -- owner-level maintenance has no signed principal to attribute
++  END IF;
++  PERFORM public.fn_append_audit_log(v_row.accounting_entity_id, NULL, v_actor, '', '',
++    'approval_workflow.step_' || lower(TG_OP), 'approval_steps', v_row.id,
++    left(v_row.workflow_id::text, 8),
++    'M50 workflow step ' || v_row.step_order || ' ' || lower(TG_OP) || ' (' || v_row.required_role_code || ')',
++    'db-trigger:m50');
++  RETURN NULL;
++END
++$$;
++
++CREATE TRIGGER trg_m50_audit_approval_step
++AFTER INSERT OR UPDATE OR DELETE ON public.approval_steps
++FOR EACH ROW EXECUTE FUNCTION public.fn_m50_audit_workflow_step();
++
+ -- D8: every chain-stage outcome is audited in the same statement, whatever the write path.
+@@ -363,3 +388,4 @@ CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
+ RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+-DECLARE v_target_status text; v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean;
++DECLARE v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean; v_entered text[];
++  v_forward constant text[] := ARRAY['approved','posted','dispatched','reserved','in_transit','partially_received','received','closed'];
+ BEGIN
+@@ -368,3 +394,7 @@ BEGIN
+   v_old := to_jsonb(OLD);
+-  v_target_status := COALESCE(v_new->>'workflow_status', v_new->>'status');
++  -- Every state column that changes in this statement counts; neither column masks the other.
++  v_entered := array_remove(ARRAY[
++    CASE WHEN v_new->>'status' IS DISTINCT FROM v_old->>'status' THEN v_new->>'status' END,
++    CASE WHEN v_new->>'workflow_status' IS DISTINCT FROM v_old->>'workflow_status' THEN v_new->>'workflow_status' END
++  ], NULL);
+   v_old_status := COALESCE(v_old->>'workflow_status', v_old->>'status');
+@@ -386,3 +416,3 @@ BEGIN
+   END IF;
+-  IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
++  IF NOT v_entered && (v_forward || ARRAY['reversed','rejected','voided','cancelled']) THEN RETURN NEW; END IF;
+   IF v_pending THEN
+@@ -390,3 +420,3 @@ BEGIN
+   END IF;
+-  IF v_target_status IN ('approved','posted','dispatched') AND v_target_status IS DISTINCT FROM v_old_status
++  IF v_entered && v_forward
+      AND EXISTS (SELECT 1 FROM public.approval_instances ai
+@@ -401,3 +431,3 @@ BEGIN
+           -- first transition out of review must match the version every stage approved
+-          AND (v_old_status IN ('approved','posted','dispatched') OR (
++          AND (v_old_status = ANY(v_forward) OR (
+                 min(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint
+diff --git a/backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts b/backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts
+--- a/backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts
++++ b/backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts
+@@ -1784,2 +1784,40 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
+ 
++  it("24) P0-1/P1-1: neither state column can finalize past a pending chain and frozen steps cannot be re-parented", async () => {
++    const t = await setupM50Expense("m50cols", 2);
++    try {
++      const sql = (q: string, p: unknown[]) => t.db.adminExec.query(q, p);
++      for (const kind of ["stock_transfer", "depreciation_run"] as const) {
++        const made = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
++          workflow_code: `M50-${kind}`, document_type: kind, min_amount_minor: "0", steps: [{ required_role_code: "admin" }],
++        }, `cols-create-${kind}`);
++        assert.equal(made.status, 201, JSON.stringify(made.json));
++        const wfId = String((made.json["data"] as Record<string, unknown>)["id"]);
++        const on = await t.api("POST", `${t.base}/approval-workflows/${wfId}/activate`, t.env.aeA, "tok-m45-owner-a", { expected_version: 1 }, `cols-on-${kind}`, 1);
++        assert.equal(on.status, 200, JSON.stringify(on.json));
++        const docId = await seedPendingDoc(t.db.adminExec, t.env, kind, `COLS-${kind}`);
++        const sub = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a", { document_type: kind, document_id: docId }, `cols-sub-${kind}`);
++        assert.equal(sub.status, 201, JSON.stringify(sub.json));
++        const attacks = kind === "stock_transfer"
++          ? [["stock_transfers", "status='dispatched', workflow_status='in_transit'"], ["stock_transfers", "workflow_status='received'"], ["stock_transfers", "status='dispatched'"]]
++          : [["depreciation_runs", "status=CASE WHEN status='posted' THEN 'reversed' ELSE 'posted' END"], ["depreciation_runs", "workflow_status='closed'"]];
++        for (const [table, set] of attacks) {
++          await assert.rejects(sql(`UPDATE public.${table} SET ${set} WHERE id=$1`, [docId]), /must complete every stage/i, `${table}: ${set}`);
++        }
++      }
++
++      const spare = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
++        workflow_code: "M50-SPARE", document_type: "expense_claim", min_amount_minor: "9", steps: [{ required_role_code: "admin" }],
++      }, "cols-spare");
++      assert.equal(spare.status, 201, JSON.stringify(spare.json));
++      const spareId = String((spare.json["data"] as Record<string, unknown>)["id"]);
++      await assert.rejects(
++        sql(`UPDATE public.approval_steps SET workflow_id=$2::uuid WHERE accounting_entity_id=$1 AND step_order=2
++              AND workflow_id=(SELECT id FROM public.approval_workflows WHERE accounting_entity_id=$1 AND workflow_code='M50-SHORT')`,
++          [t.env.aeA, spareId]),
++        /immutable after activation or first use/i);
++    } finally {
++      await t.db.close();
++    }
++  });
++
+   it("23) an inactive unused workflow can be edited through the API, with one audit row per change", async () => {
