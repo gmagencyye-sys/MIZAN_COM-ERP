@@ -2740,7 +2740,7 @@ export function createPgV1ClosurePersistencePort(
                   entityTable,
                   makerUserId,
                   makerName: String(row["maker_name"]),
-                  snap,
+                  snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
                 };
               }
               throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
@@ -2767,7 +2767,7 @@ export function createPgV1ClosurePersistencePort(
                   entityTable,
                   makerUserId,
                   makerName: String(row["maker_name"]),
-                  snap,
+                  snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
                 };
               }
               const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
@@ -2837,7 +2837,7 @@ export function createPgV1ClosurePersistencePort(
               entityTable,
               makerUserId,
               makerName: String(row["maker_name"]),
-              snap,
+              snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
             };
           }
 
@@ -2907,7 +2907,8 @@ export function createPgV1ClosurePersistencePort(
                 entityTable: located.entityTable,
                 makerUserId: lockedSnap.makerUserId,
                 makerName: lockedSnap.makerName,
-                snap: lockedSnap,
+                snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+                requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
               };
             }
             const reconciled = reconcileApprovalStatus(
@@ -2963,7 +2964,8 @@ export function createPgV1ClosurePersistencePort(
             entityTable: located.entityTable,
             makerUserId: lockedSnap.makerUserId,
             makerName: lockedSnap.makerName,
-            snap: lockedSnap,
+            snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+            requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
           };
         });
 
