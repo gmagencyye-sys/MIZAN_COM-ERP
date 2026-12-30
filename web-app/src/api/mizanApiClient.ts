@@ -4127,49 +4127,6 @@ export class MizanWebApiClient {
     );
   }
 
-
-  listApprovalWorkflows(aeId: string) {
-    return this.requestJson<ApprovalWorkflowListResponse>(
-      "GET",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows`
-    );
-  }
-
-  createApprovalWorkflow(aeId: string, payload: {
-    readonly workflow_code: string;
-    readonly document_type: string;
-    readonly min_amount_minor: string;
-    readonly steps: readonly { readonly required_role_code: "owner" | "admin" }[];
-  }) {
-    return this.requestJson<ApprovalWorkflowRecord>(
-      "POST",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows`,
-      { accountingEntityId: aeId, payload, idempotencyKey: generateIdempotencyKey(), wrapCommandEnvelope: false }
-    );
-  }
-
-  updateApprovalWorkflow(aeId: string, workflowId: string, payload: {
-    readonly expected_version: number;
-    readonly workflow_code: string;
-    readonly document_type: string;
-    readonly min_amount_minor: string;
-    readonly steps: readonly { readonly required_role_code: "owner" | "admin" }[];
-  }) {
-    return this.requestJson<ApprovalWorkflowRecord>(
-      "PATCH",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows/${encodeURIComponent(workflowId)}`,
-      { accountingEntityId: aeId, payload, idempotencyKey: generateIdempotencyKey(), wrapCommandEnvelope: false }
-    );
-  }
-
-  setApprovalWorkflowActive(aeId: string, workflowId: string, expectedVersion: number, active: boolean) {
-    return this.requestJson<ApprovalWorkflowRecord>(
-      "POST",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/approval-workflows/${encodeURIComponent(workflowId)}/${active ? "activate" : "deactivate"}`,
-      { accountingEntityId: aeId, payload: { expected_version: expectedVersion }, idempotencyKey: generateIdempotencyKey(), wrapCommandEnvelope: false }
-    );
-  }
-
   // --- Phase 2-D: Live V1.0 33-Module RBAC Manifest ---
   getV1ModuleManifest(aeId: string) {
     return this.requestJson<V1ModuleManifestResponse>(
@@ -6149,12 +6106,6 @@ export interface Wave3UnifiedAgingReport {
 }
 
 export interface Wave3ApprovalItem {
-  readonly workflow_id?: string | null;
-  readonly chain_id?: string | null;
-  readonly step_order?: number;
-  readonly total_steps?: number;
-  readonly required_role_code?: "owner" | "admin" | null;
-  readonly prior_approvers?: readonly { readonly step_order: number; readonly user_id: string | null; readonly name: string | null; readonly status: string }[];
   readonly id: string;
   readonly source: "approval_instance" | "domain_document";
   readonly document_type: string;
@@ -6178,29 +6129,6 @@ export interface Wave3ApprovalItem {
   readonly can_current_actor_decide: boolean;
   readonly supports_reject: boolean;
   readonly reject_block_reason: string | null;
-}
-
-
-export interface ApprovalWorkflowStep {
-  readonly step_order: number;
-  readonly required_role_code: "owner" | "admin";
-  readonly version?: number;
-}
-export interface ApprovalWorkflowRecord {
-  readonly id: string;
-  readonly workflow_code: string;
-  readonly document_kind?: string;
-  readonly document_type?: string;
-  readonly min_amount_minor: string;
-  readonly is_active: boolean;
-  readonly version: number;
-  readonly created_at_utc?: string;
-  readonly updated_at_utc?: string;
-  readonly steps: readonly ApprovalWorkflowStep[];
-}
-export interface ApprovalWorkflowListResponse {
-  readonly accounting_entity_id: string;
-  readonly items: readonly ApprovalWorkflowRecord[];
 }
 
 export interface Wave3ApprovalsListResponse {

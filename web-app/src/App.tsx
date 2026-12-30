@@ -50,7 +50,6 @@ import { ReconciliationView } from "./components/ReconciliationView";
 import { GovernanceRbacView } from "./components/GovernanceRbacView";
 import { ChartOfAccountsView } from "./components/accounting/ChartOfAccountsView";
 import { ApprovalsInboxView } from "./components/governance/ApprovalsInboxView";
-import { ApprovalWorkflowsView } from "./components/governance/ApprovalWorkflowsView";
 import { OperationalModuleView } from "./components/OperationalModuleView";
 import { OnboardingWizardView } from "./components/onboarding/OnboardingWizardView";
 import { TeamInvitationsView } from "./components/onboarding/TeamInvitationsView";
@@ -102,7 +101,7 @@ export const App: React.FC = () => {
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
   const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
   const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench" | "bookings" | "sites-attachments">("projects");
-  const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals" | "workflows">("rbac");
+  const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
   const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
@@ -1260,16 +1259,6 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              data-testid="governance-tab-workflows"
-              onClick={() => setGovernanceSubTab("workflows")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${governanceSubTab === "workflows"
-                ? "bg-[#881C2D] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}
-            >
-              {locale === "ar" ? "سلاسل الاعتماد" : "Approval Workflows"}
-            </button>
-            <button
-              type="button"
               data-testid="governance-tab-approvals"
               onClick={() => setGovernanceSubTab("approvals")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
@@ -1309,20 +1298,13 @@ export const App: React.FC = () => {
                 });
               }}
             />
-          ) : governanceSubTab === "approvals" ? (
+          ) : (
             <ApprovalsInboxView
               locale={locale}
               isOnline={isOnline}
               tenantContext={tenantContext}
               apiClient={apiClient}
               onRefreshAll={handleSyncFromBackend}
-            />
-          ) : (
-            <ApprovalWorkflowsView
-              locale={locale}
-              isOnline={isOnline}
-              tenantContext={tenantContext}
-              apiClient={apiClient}
             />
           )}
         </div>
