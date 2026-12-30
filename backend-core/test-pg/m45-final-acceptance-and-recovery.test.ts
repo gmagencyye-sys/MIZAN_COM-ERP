@@ -15,6 +15,7 @@ import {
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
+import { withTenantAppTransaction } from "../src/db/pg-repository.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
 
@@ -1485,11 +1486,71 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       const first = await t.submit("tok-m45-owner-a");
       const stageOne = await t.decide(String(first["id"]), "tok-m45-checker-a", "approve", "stage-one");
       assert.equal(stageOne.status, 200, JSON.stringify(stageOne.json));
+      await assert.rejects(
+        t.db.adminExec.query(`UPDATE public.expenses SET amount_minor=999999 WHERE id=$1::uuid`, [t.docId]),
+        /cannot change without a version bump/i
+      );
       await t.db.adminExec.query(`UPDATE public.expenses SET amount_minor=999999, version=version+1 WHERE id=$1::uuid`, [t.docId]);
       const next = (await chainOf(t, t.docId)).find((r) => r.status === "pending");
       const res = await t.decide(String(next?.id), "tok-m45-checker-a2", "approve", "stage-two");
       assert.equal(res.status, 409, JSON.stringify(res.json));
       assert.match(JSON.stringify(res.json), /APPROVAL_DOCUMENT_SNAPSHOT_STALE/);
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("14) P1: the application role cannot forge a chain outcome with set_config or a single stage row", async () => {
+    const t = await setupM50Expense("m50forge", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      const row = (await t.db.adminExec.query<{ chain_id: string }>(
+        `SELECT chain_id::text AS chain_id FROM public.approval_instances WHERE id=$1`, [String(first["id"])])).rows[0]!;
+      for (const [guc, status] of [["mizan.m50_rejection_chain_id", "rejected"], ["mizan.m50_finalization_chain_id", "approved"]] as const) {
+        await assert.rejects(
+          withTenantAppTransaction(t.db.runner, t.env.aeA, async (tx) => {
+            await tx.query(`SELECT set_config($1,$2,true)`, [guc, row.chain_id]);
+            await tx.query(`UPDATE public.expenses SET status=$2 WHERE id=$1::uuid`, [t.docId, status]);
+          }),
+          /must complete every stage/i
+        );
+      }
+      // Marking only stage 1 approved must not unlock a two-stage document.
+      await assert.rejects(
+        withTenantAppTransaction(t.db.runner, t.env.aeA, async (tx) => {
+          await tx.query(`UPDATE public.approval_instances SET status='approved', checker_user_id=$2::uuid, decided_at_utc=now() WHERE id=$1`,
+            [String(first["id"]), t.env.checkerA]);
+          await tx.query(`UPDATE public.expenses SET status='approved' WHERE id=$1::uuid`, [t.docId]);
+        }),
+        /must complete every stage/i
+      );
+      assert.deepEqual((await chainOf(t, t.docId)).map((r) => r.status), ["pending"]);
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("15) D8: rejection at stage 2 of 2 works for an exchange_rate_proposal", async () => {
+    const t = await setupM50Expense("m50d08b", 1);
+    try {
+      await addWorkflow(t, "D08-RATE", "exchange_rate_proposal", "0", 2);
+      const docId = await seedPendingDoc(t.db.adminExec, t.env, "exchange_rate_proposal", "D08-RATE");
+      const submitted = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a",
+        { document_type: "exchange_rate_proposal", document_id: docId }, "d08b-submit");
+      assert.equal(submitted.status, 201, JSON.stringify(submitted.json));
+      const firstId = String((submitted.json["data"] as Record<string, unknown>)["id"]);
+      const one = await t.decide(firstId, "tok-m45-checker-a", "approve", "d08b-one");
+      assert.equal(one.status, 200, JSON.stringify(one.json));
+      const second = (await chainOf(t, docId)).find((r) => r.status === "pending")!;
+      const rejected = await t.decide(second.id, "tok-m45-checker-a2", "reject", "d08b-two");
+      assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+      assert.deepEqual((await chainOf(t, docId)).map((r) => r.status), ["approved", "rejected"]);
+      const state = await t.db.adminExec.query<{ status: string; rates: number }>(
+        `SELECT (SELECT status FROM public.exchange_rate_proposals WHERE id=$2::uuid) AS status,
+                (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates`, [t.env.aeA, docId]);
+      assert.deepEqual([state.rows[0]?.status, state.rows[0]?.rates], ["rejected", 0]);
       assert.equal(await t.glRows(), 0);
     } finally {
       await t.db.close();

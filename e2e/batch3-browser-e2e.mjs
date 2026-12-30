@@ -3122,7 +3122,11 @@ async function main() {
        ) VALUES ($1,$2,$3,'USD','SAR','2026-05-31',3.760000,'manual','pending',$4,'Tariq Batch3 Maker',$5,$6)`,
       [m50ProposalId, aeId, m50ProposalDoc, makerId, `m50-e2e-${suffix}`, "d".repeat(64)]
     );
-    const m50RatesBefore = await asOwner(aeId, (tx) => tx.query(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id=$1`,[aeId]));
+    const m50Before = await asOwner(aeId, (tx) => tx.query(
+      `SELECT
+         (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates,
+         (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
+         (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings`, [aeId]));
     const m50Submit = await rawSignedPost(adminMakerAuth.idToken, "/approvals/submit", {
       document_type: "exchange_rate_proposal",
       document_id: m50ProposalId,
@@ -3167,9 +3171,9 @@ async function main() {
         [aeId]
       )
     );
-    assert.equal(m50InterimEffects.rows[0].rates, m50RatesBefore.rows[0].cnt, "Intermediate stage must not append an exchange-rate revision");
-    assert.equal(m50InterimEffects.rows[0].journals, 0);
-    assert.equal(m50InterimEffects.rows[0].postings, 0);
+    assert.equal(m50InterimEffects.rows[0].rates, m50Before.rows[0].rates, "Intermediate stage must not append an exchange-rate revision");
+    assert.equal(m50InterimEffects.rows[0].journals, m50Before.rows[0].journals);
+    assert.equal(m50InterimEffects.rows[0].postings, m50Before.rows[0].postings);
 
     // P0-2 direct review must fail even though the workflow is still active.
     const m50DirectBypass = await rawSignedPost(adminMakerAuth.idToken, `/exchange-rate-proposals/${m50ProposalId}/review`, {

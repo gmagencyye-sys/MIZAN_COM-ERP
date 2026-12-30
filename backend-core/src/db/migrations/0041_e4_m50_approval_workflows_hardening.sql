@@ -151,6 +151,11 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  IF NEW.workflow_id IS NOT NULL AND NEW.status <> 'pending'
+     AND (NEW.checker_user_id IS NULL OR NEW.checker_user_id = NEW.maker_user_id) THEN
+    RAISE EXCEPTION 'M50 resolution requires a checker distinct from the maker'
+      USING ERRCODE = '23514';
+  END IF;
   RETURN NEW;
 END
 $$;
@@ -164,25 +169,38 @@ REVOKE DELETE ON public.approval_workflows, public.approval_steps FROM mizan_app
 -- P0-1 defense in depth: pending M50 chains cannot transition domain documents directly.
 CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v_chain_id uuid; v_marker text; v_target_status text;
+DECLARE v_target_status text; v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean;
 BEGIN
-  v_target_status := COALESCE(to_jsonb(NEW)->>'workflow_status',to_jsonb(NEW)->>'status');
+  -- No GUC is trusted here: authorization comes only from persisted approval_instances rows.
+  v_new := to_jsonb(NEW);
+  v_old := to_jsonb(OLD);
+  v_target_status := COALESCE(v_new->>'workflow_status', v_new->>'status');
+  v_old_status := COALESCE(v_old->>'workflow_status', v_old->>'status');
+  SELECT EXISTS (SELECT 1 FROM public.approval_instances ai
+    WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
+      AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL AND ai.status='pending') INTO v_pending;
+  -- While a chain is pending, financial fields cannot change without a version bump.
+  IF v_pending AND (v_new->>'version') IS NOT DISTINCT FROM (v_old->>'version') AND
+     ROW(v_new->>'amount_minor', v_new->>'grand_total_minor', v_new->>'tax_minor', v_new->>'currency_code', v_new->>'exchange_rate')
+     IS DISTINCT FROM
+     ROW(v_old->>'amount_minor', v_old->>'grand_total_minor', v_old->>'tax_minor', v_old->>'currency_code', v_old->>'exchange_rate') THEN
+    RAISE EXCEPTION 'M50 financial fields cannot change without a version bump while approval is pending' USING ERRCODE='23514';
+  END IF;
   IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
-  SELECT ai.chain_id INTO v_chain_id FROM public.approval_instances ai
-   WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
-     AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL AND ai.status='pending' LIMIT 1;
-  IF v_chain_id IS NULL THEN RETURN NEW; END IF;
-  -- A rejection ends the chain at any stage; only the unified inbox transaction sets this local marker.
-  IF v_target_status='rejected' AND current_setting('mizan.m50_rejection_chain_id',true)=v_chain_id::text THEN RETURN NEW; END IF;
-  v_marker:=current_setting('mizan.m50_finalization_chain_id',true);
-  IF v_marker IS NULL OR v_marker<>v_chain_id::text OR NOT EXISTS(
-    SELECT 1 FROM public.approval_instances cur
-     WHERE cur.accounting_entity_id=NEW.accounting_entity_id AND cur.entity_table=TG_TABLE_NAME
-       AND cur.entity_id=NEW.id AND cur.chain_id=v_chain_id AND cur.status='pending'
-       AND cur.step_order=cur.total_steps
-       AND NOT EXISTS(SELECT 1 FROM public.approval_instances prior WHERE prior.accounting_entity_id=cur.accounting_entity_id
-         AND prior.chain_id=cur.chain_id AND prior.step_order<cur.step_order AND prior.status<>'approved')
-  ) THEN RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514'; END IF;
+  IF v_pending THEN
+    RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
+  END IF;
+  IF v_target_status IN ('approved','posted','dispatched') AND v_target_status IS DISTINCT FROM v_old_status
+     AND EXISTS (SELECT 1 FROM public.approval_instances ai
+       WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
+         AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM public.approval_instances ai
+       WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
+         AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL
+       GROUP BY ai.chain_id
+       HAVING count(*) FILTER (WHERE ai.status='approved') = max(ai.total_steps)) THEN
+    RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER trg_m50_guard_supplier_invoice_finalization BEFORE UPDATE ON public.supplier_invoices FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();

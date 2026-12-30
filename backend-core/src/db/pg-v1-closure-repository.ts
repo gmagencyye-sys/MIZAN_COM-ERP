@@ -3147,7 +3147,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
 
         if (pre.replay) return pre.replay;
         const finalizationCtx = pre.workflowId && pre.chainId && !pre.isWorkflowIntermediate
-          ? { ...ctx, m50Finalization: { workflowId: pre.workflowId, chainId: pre.chainId, stepOrder: pre.stepOrder, totalSteps: pre.totalSteps, documentType: pre.docType, documentId: pre.docId, rejection: payload.decision === "reject" } satisfies M50FinalizationMarker }
+          ? { ...ctx, m50Finalization: { workflowId: pre.workflowId, chainId: pre.chainId, stepOrder: pre.stepOrder, totalSteps: pre.totalSteps, documentType: pre.docType, documentId: pre.docId, rejection: payload.decision === "reject", decisionNote: payload.note ?? null, decidedAtUtc: nowUtcIso } satisfies M50FinalizationMarker }
           : ctx;
 
         // Step 2: Execute authoritative native domain service ONLY when not recovering a previously committed Step 2
