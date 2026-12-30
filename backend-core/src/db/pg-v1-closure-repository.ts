@@ -2310,8 +2310,17 @@ export function createPgV1ClosurePersistencePort(
           params.push(safeLimit, safeOffset);
           const listRes = await tx.query<Record<string, unknown>>(
             `${unifiedCte}
-             SELECT ua.*
+             SELECT ua.*, ai.workflow_id, ai.chain_id, ai.step_order, ai.total_steps, ai.required_role_code,
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('step_order', pai.step_order, 'user_id', pai.checker_user_id,
+                        'name', pp.display_name, 'status', pai.status) ORDER BY pai.step_order)
+                      FROM public.approval_instances pai
+                      LEFT JOIN public.principals pp ON pp.id = pai.checker_user_id
+                      WHERE pai.accounting_entity_id = $1 AND pai.chain_id = ai.chain_id AND pai.status = 'approved'
+                    ), '[]'::jsonb) AS prior_approvers
              FROM unified_approvals ua
+             LEFT JOIN public.approval_instances ai
+               ON ua.source = 'approval_instance' AND ai.accounting_entity_id = $1 AND ai.id = ua.id
              WHERE ${whereSql}
              ORDER BY ua.created_at_utc DESC, ua.id DESC
              LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -2324,11 +2333,15 @@ export function createPgV1ClosurePersistencePort(
             const makerId = String(r["maker_user_id"]);
             const docMakerId = r["doc_maker_user_id"] ? String(r["doc_maker_user_id"]) : null;
             const docIsPending = Boolean(r["doc_is_pending"]);
+            const priorApprovers = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const canDecide =
               effStatus === "pending" &&
               docIsPending &&
               makerId !== ctx.actor.user_id &&
-              docMakerId !== ctx.actor.user_id;
+              docMakerId !== ctx.actor.user_id &&
+              (requiredRole === null || requiredRole === ctx.actor.role_code) &&
+              !priorApprovers.some((x) => String(x["user_id"] ?? "") === ctx.actor.user_id);
             return {
               id: String(r["id"]),
               source: String(r["source"]) as ApprovalInboxItem["source"],
@@ -2353,6 +2366,12 @@ export function createPgV1ClosurePersistencePort(
               can_current_actor_decide: canDecide,
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
+              workflow_id: r["workflow_id"] ? String(r["workflow_id"]) : null,
+              chain_id: r["chain_id"] ? String(r["chain_id"]) : null,
+              step_order: r["step_order"] === null || r["step_order"] === undefined ? undefined : Number(r["step_order"]),
+              total_steps: r["total_steps"] === null || r["total_steps"] === undefined ? undefined : Number(r["total_steps"]),
+              required_role_code: requiredRole as "owner" | "admin" | null,
+              prior_approvers: priorApprovers,
             };
           });
 
@@ -2375,9 +2394,16 @@ export function createPgV1ClosurePersistencePort(
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const res = await tx.query<Record<string, unknown>>(
             `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
-                    COALESCE(mp.display_name, 'Maker') AS maker_name,
+                    ai.workflow_id, ai.chain_id, ai.step_order, ai.total_steps, ai.required_role_code,
                     ai.checker_user_id, cp.display_name AS checker_name,
-                    ai.status, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
+                    ai.status, ai.decision_note, ai.created_at_utc, ai.decided_at_utc,
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('step_order', pai.step_order, 'user_id', pai.checker_user_id,
+                        'name', pp.display_name, 'status', pai.status) ORDER BY pai.step_order)
+                      FROM public.approval_instances pai
+                      LEFT JOIN public.principals pp ON pp.id = pai.checker_user_id
+                      WHERE pai.accounting_entity_id = ai.accounting_entity_id AND pai.chain_id = ai.chain_id AND pai.status = 'approved'
+                    ), '[]'::jsonb) AS prior_approvers
              FROM public.approval_instances ai
              LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
              LEFT JOIN public.principals cp ON cp.id = ai.checker_user_id
@@ -2429,6 +2455,12 @@ export function createPgV1ClosurePersistencePort(
                 snap?.makerUserId !== ctx.actor.user_id,
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
+              workflow_id: r["workflow_id"] ? String(r["workflow_id"]) : null,
+              chain_id: r["chain_id"] ? String(r["chain_id"]) : null,
+              step_order: Number(r["step_order"] ?? 1),
+              total_steps: Number(r["total_steps"] ?? 1),
+              required_role_code: r["required_role_code"] ? String(r["required_role_code"]) as "owner" | "admin" : null,
+              prior_approvers: Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] : [],
             };
           }
 
@@ -2608,6 +2640,12 @@ export function createPgV1ClosurePersistencePort(
             can_current_actor_decide: false,
             supports_reject: supportsNativeApprovalReject(payload.document_type),
             reject_block_reason: getApprovalRejectBlockReason(payload.document_type),
+            workflow_id: workflowId,
+            chain_id: chainId,
+            step_order: 1,
+            total_steps: totalSteps,
+            required_role_code: requiredRoleCode,
+            prior_approvers: [],
           };
           const body = {
             ok: true,
@@ -2908,6 +2946,7 @@ export function createPgV1ClosurePersistencePort(
                 makerUserId: lockedSnap.makerUserId,
                 makerName: lockedSnap.makerName,
                 snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+                requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
                 requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
               };
             }
@@ -2965,6 +3004,7 @@ export function createPgV1ClosurePersistencePort(
             makerUserId: lockedSnap.makerUserId,
             makerName: lockedSnap.makerName,
             snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+            requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
             requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
           };
         });
@@ -3302,6 +3342,12 @@ export function createPgV1ClosurePersistencePort(
             can_current_actor_decide: false,
             supports_reject: supportsNativeApprovalReject(pre.docType),
             reject_block_reason: getApprovalRejectBlockReason(pre.docType),
+            workflow_id: pre.workflowId,
+            chain_id: pre.chainId,
+            step_order: pre.stepOrder,
+            total_steps: pre.totalSteps,
+            required_role_code: pre.requiredRoleCode,
+            prior_approvers: [],
           };
           const body = {
             ok: true,
