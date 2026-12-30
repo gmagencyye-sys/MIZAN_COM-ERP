@@ -96,3 +96,6 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | M49 Document Attachments & Private Media | Native Android work remains blocked by ADR-023 freeze; no Android implementation claimed. | SitesAttachmentsView.tsx includes private upload/download/archive/confirmed purge over Online-Only REST. | **GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE** |
 
 Run #739 is prior-head CI only. This repair round requires exact-head CI and independent review. No parity match inferred from Android build.
+
+
+| M50 Multi-Stage Approval Workflows | Native Android work remains blocked by ADR-023 freeze; no Android implementation claimed. | Web Online-Only management and multi-stage ApprovalsInboxView are in progress in PR #33. | **GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE** |

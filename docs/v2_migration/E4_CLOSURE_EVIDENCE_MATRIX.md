@@ -445,3 +445,9 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 - Run #739 (52623864255) was prior-head evidence only. Run #745 (52638594351) completed 10/10 SUCCESS on exact PR HEAD 1c3762694f9a44fcd1ab7a615c802354bc186df9; it includes the post-reload/re-auth browser assertion and is recorded in RELEASE_READY comment 8201545770.
 - Claude FINDINGS [127] closed the prior [118] review items except the newly identified P1 reactivation bypass and documented P2/P3 gaps. This repair addresses P1-1, restores 404 for null/missing attachment targets while preserving 409 for final targets, adds focused Web behavior tests, and corrects the stale status statements. Run #745 predates this repair commit; no new run number or result is asserted in this matrix.
 - P3 debts: Drizzle sites version >= 1 CHECK; audit assertions for site.updated/site.deactivated; purge cancel and post-expiry immediate=false tests; post-reload parent/main reassertion; failed-save form retention; preserving edits when status is set inactive. Full 0001–0040 under one NOSUPERUSER/NOBYPASSRLS migrator remains unproven because protected 0022/0023 are admin-bootstrapped.
+
+
+## PR #33 — M50 status (2026-12-30)
+- PR #32 exact final HEAD `5bf3eb1d5a0946e60833a12854bd8b7902822f55`; PR Run #747 / `52641638503`, Main Run #748 / `52643824463`, Main Run #749 / `52645033998`. Current base `main=8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`.
+- PR #33 / M50: Draft, implementation in progress. No PR #33 CI evidence exists yet. No E4 aggregate or C01–C09 closure is claimed.
+- M50 requirements: multi-stage workflow definitions and per-stage approvals for the eight M45 document types; P0-1/P0-2 are mandatory blockers. Target migration count 41; FORCE RLS=152; permissions=257.

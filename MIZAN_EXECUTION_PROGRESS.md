@@ -3633,3 +3633,10 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Post-merge baseline: migrations 0001–0040 (40); FORCE RLS=152; permissions=257; five ledger reconciliations=0.00; Room v8 checksum unchanged `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
 - Claude [129] verdict MERGEABLE; P0=0, P1=0, blocking P2=0. Retained follow-ups: P2-5/P2-6/P3 from [127] and P3-1/P3-2/P3-3 from [129].
 - Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain NOT_VERIFIED; no E4 aggregate closure is claimed. PR #33/M50 is not started and requires separate Owner authorization.
+
+
+## PR #33 — M50 multi-stage approval workflows (2026-12-30)
+- Owner authorized continuous vertical implementation on `feat/pr33-m50-approval-workflows`, based on `main=8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`; PR #33 opened Draft. Wave contract records D1–D9 and P0-1/P0-2.
+- Baseline Main Push Run #749 / `52645033998`: completed 10/10 SUCCESS on the exact base HEAD. PR #32 merge evidence: PR Run #747 / `52641638503`, Main Run #748 / `52643824463`, Main Run #749 / `52645033998`.
+- M50 means multi-stage approval workflows; the registry flag is set true as implementation proceeds. Migration 0041 is planned to extend existing approval tables only; target remains 41 migrations, FORCE RLS=152 and permissions=257.
+- Current status: IN PROGRESS. No PR #33 CI run has been started or claimed. No E4 aggregate closure, no C01–C09 closure, and no Android parity closure is claimed. Android M50 parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.

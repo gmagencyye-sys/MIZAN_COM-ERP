@@ -2248,3 +2248,96 @@ export const workOrders = pgTable(
     }),
   ]
 );
+
+
+// --- M50 Multi-Stage Approval Workflows (Migration 0041; no new tables) ---
+export const approvalWorkflows = pgTable(
+  "approval_workflows",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    workflowCode: text("workflow_code").notNull(),
+    documentKind: text("document_kind").notNull(),
+    minAmountMinor: bigint("min_amount_minor", { mode: "bigint" }).notNull().default(0n),
+    isActive: boolean("is_active").notNull().default(false),
+    createdByUserId: uuid("created_by_user_id").notNull().references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    version: integer("version").notNull().default(1),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+  },
+  (t) => [
+    unique("uq_approval_workflows_ae_code").on(t.accountingEntityId, t.workflowCode),
+    unique("uq_approval_workflows_ae_id").on(t.accountingEntityId, t.id),
+    uniqueIndex("uq_approval_workflows_active_threshold")
+      .on(t.accountingEntityId, t.documentKind, t.minAmountMinor)
+      .where(sql`${t.isActive}`),
+    check("chk_approval_workflows_min_amount", sql`${t.minAmountMinor} >= 0`),
+    check("chk_approval_workflows_version", sql`${t.version} >= 1`),
+    check("chk_approval_workflows_document_kind", sql`${t.documentKind} IN ('supplier_invoice','supplier_payment','stock_transfer','expense_claim','depreciation_run','fx_revaluation','remittance_change_request','exchange_rate_proposal')`),
+  ]
+);
+
+export const approvalSteps = pgTable(
+  "approval_steps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    workflowId: uuid("workflow_id").notNull(),
+    stepOrder: integer("step_order").notNull(),
+    requiredRoleCode: text("required_role_code").notNull(),
+    version: integer("version").notNull().default(1),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+  },
+  (t) => [
+    unique("uq_approval_steps_ae_workflow_order").on(t.accountingEntityId, t.workflowId, t.stepOrder),
+    foreignKey({
+      name: "fk_approval_steps_ae_workflow",
+      columns: [t.accountingEntityId, t.workflowId],
+      foreignColumns: [approvalWorkflows.accountingEntityId, approvalWorkflows.id],
+    }),
+    check("chk_approval_steps_step_order", sql`${t.stepOrder} >= 1`),
+    check("chk_approval_steps_required_role", sql`${t.requiredRoleCode} IN ('owner','admin')`),
+    check("chk_approval_steps_version", sql`${t.version} >= 1`),
+  ]
+);
+
+export const approvalInstances = pgTable(
+  "approval_instances",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    entityTable: text("entity_table").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    makerUserId: uuid("maker_user_id").notNull().references(() => principals.id),
+    checkerUserId: uuid("checker_user_id").references(() => principals.id),
+    status: text("status").notNull().default("pending"),
+    decisionNote: text("decision_note"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    decidedAtUtc: timestamp("decided_at_utc", { withTimezone: true }),
+    workflowId: uuid("workflow_id"),
+    chainId: uuid("chain_id"),
+    stepOrder: integer("step_order").notNull().default(1),
+    totalSteps: integer("total_steps").notNull().default(1),
+    requiredRoleCode: text("required_role_code"),
+    snapshotAmountBaseMinor: bigint("snapshot_amount_base_minor", { mode: "bigint" }),
+    snapshotDocumentVersion: bigint("snapshot_document_version", { mode: "bigint" }),
+    version: integer("version").notNull().default(1),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_approval_instances_ae_workflow",
+      columns: [t.accountingEntityId, t.workflowId],
+      foreignColumns: [approvalWorkflows.accountingEntityId, approvalWorkflows.id],
+    }),
+    uniqueIndex("uq_approval_instances_one_pending_document")
+      .on(t.accountingEntityId, t.entityTable, t.entityId)
+      .where(sql`${t.status} = 'pending'`),
+    uniqueIndex("uq_approval_instances_chain_step")
+      .on(t.accountingEntityId, t.chainId, t.stepOrder)
+      .where(sql`${t.chainId} IS NOT NULL`),
+    check("chk_approval_instances_step_bounds", sql`${t.stepOrder} >= 1 AND ${t.totalSteps} >= 1 AND ${t.stepOrder} <= ${t.totalSteps}`),
+    check("chk_approval_instances_version", sql`${t.version} >= 1`),
+  ]
+);
