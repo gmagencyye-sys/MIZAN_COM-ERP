@@ -2429,7 +2429,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       },
 
       "/entities/{ae_id}/approval-workflows": {
-        get: { operationId: "listApprovalWorkflows", summary: "List M50 multi-stage approval workflow definitions", parameters: [aeIdParam], responses: { "200": { description: "Workflow definitions including version and ordered stages" }, ...standardErrorResponses } },
+        get: { operationId: "listApprovalWorkflows", summary: "List M50 multi-stage approval workflow definitions", parameters: [aeIdParam], responses: { "200": { description: "Workflow definitions including version and ordered stages", content: { "application/json": { schema: { type: "object", required: ["ok","data"], properties: { ok: {type:"boolean"}, data: { type: "object", required: ["accounting_entity_id","items"], properties: { accounting_entity_id: {type:"string",format:"uuid"}, items: {type:"array",items:{type:"object"}} } } } } } } }, ...standardErrorResponses } },
         post: {
           operationId: "createApprovalWorkflow", summary: "Create an inactive M50 multi-stage approval workflow",
           parameters: [aeIdParam,idempotencyHeaderParam,requestHashHeaderParam],

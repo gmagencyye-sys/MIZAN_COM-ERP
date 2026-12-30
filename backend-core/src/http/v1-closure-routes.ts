@@ -652,8 +652,8 @@ export function registerV1ClosureRoutes(deps: {
     const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId");
     const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
     assertPermission(ctx.actor.role_code,"approval_workflow.read");
-    const data=await requireV1ClosurePort(persistence).listApprovalWorkflows({ctx});
-    return c.json({ok:true,data,meta},200);
+    const items=await requireV1ClosurePort(persistence).listApprovalWorkflows({ctx});
+    return c.json({ok:true,data:{accounting_entity_id:aeId,items},meta},200);
   });
   app.post("/api/v1/entities/:aeId/approval-workflows", async (c) => {
     const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId"); const idemKey=requireIdempotencyKeyHeader(c);

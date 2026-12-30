@@ -16536,7 +16536,42 @@
         ],
         "responses": {
           "200": {
-            "description": "Workflow definitions including version and ordered stages"
+            "description": "Workflow definitions including version and ordered stages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "accounting_entity_id",
+                        "items"
+                      ],
+                      "properties": {
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
@@ -31575,7 +31610,82 @@
       "SupportedCurrencyCode": {
         "type": "string",
         "description": "Currently supported ISO-4217 currency subset with verified 0/2/3 minor unit scales (not a full global ISO-4217 registry).",
-        "enum": []
+        "enum": [
+          "JPY",
+          "KRW",
+          "VND",
+          "CLP",
+          "ISK",
+          "XAF",
+          "XOF",
+          "UGX",
+          "PYG",
+          "RWF",
+          "DJF",
+          "GNF",
+          "XPF",
+          "BIF",
+          "KMF",
+          "VUV",
+          "KWD",
+          "BHD",
+          "OMR",
+          "JOD",
+          "TND",
+          "LYD",
+          "IQD",
+          "USD",
+          "EUR",
+          "GBP",
+          "SAR",
+          "YER",
+          "AED",
+          "EGP",
+          "QAR",
+          "MAD",
+          "DZD",
+          "SDG",
+          "SYP",
+          "LBP",
+          "TRY",
+          "CHF",
+          "CAD",
+          "AUD",
+          "NZD",
+          "CNY",
+          "HKD",
+          "SGD",
+          "INR",
+          "PKR",
+          "IDR",
+          "MYR",
+          "THB",
+          "PHP",
+          "BRL",
+          "MXN",
+          "ZAR",
+          "NGN",
+          "KES",
+          "SEK",
+          "NOK",
+          "DKK",
+          "PLN",
+          "CZK",
+          "HUF",
+          "RON",
+          "UAH",
+          "ARS",
+          "COP",
+          "PEN",
+          "BDT",
+          "LKR",
+          "NPR",
+          "ETB",
+          "GHS",
+          "TZS",
+          "ZMW",
+          "MUR"
+        ]
       },
       "OnboardingBootstrapRequest": {
         "type": "object",
