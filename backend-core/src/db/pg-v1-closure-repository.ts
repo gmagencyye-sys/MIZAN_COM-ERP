@@ -2400,6 +2400,8 @@ export function createPgV1ClosurePersistencePort(
               snap?.workflowStatus ?? null
             );
             const makerId = String(r["maker_user_id"]);
+            const priorApprovers = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const docPending = snap ? isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus) : false;
             return {
               id: String(r["id"]),
@@ -2426,7 +2428,9 @@ export function createPgV1ClosurePersistencePort(
                 effStatus === "pending" &&
                 docPending &&
                 makerId !== ctx.actor.user_id &&
-                snap?.makerUserId !== ctx.actor.user_id,
+                snap?.makerUserId !== ctx.actor.user_id &&
+                (requiredRole === null || requiredRole === ctx.actor.role_code) &&
+                !priorApprovers.some((x) => String(x["user_id"] ?? "") === ctx.actor.user_id),
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
             };
