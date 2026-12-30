@@ -191,6 +191,7 @@ export const ApprovalsInboxView: React.FC<ApprovalsInboxViewProps> = ({
                 <th className="py-2 px-3 text-start">{isAr ? "النوع" : "Type"}</th>
                 <th className="py-2 px-3 text-start">{isAr ? "المُعدّ (Maker)" : "Maker"}</th>
                 <th className="py-2 px-3 text-end">{isAr ? "المبلغ" : "Amount"}</th>
+                <th className="py-2 px-3 text-start">{isAr ? "تقدم المراحل" : "Stage Progress"}</th>
                 <th className="py-2 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
                 <th className="py-2 px-3 text-end">{isAr ? "الإجراء" : "Action"}</th>
               </tr>
@@ -203,6 +204,11 @@ export const ApprovalsInboxView: React.FC<ApprovalsInboxViewProps> = ({
                   <td className="py-2 px-3">{item.maker_name}</td>
                   <td className="py-2 px-3 text-end font-mono-tabular">
                     {item.amount_minor ? `${item.amount_minor} ${item.currency_code ?? ""}` : "—"}
+                  </td>
+                  <td className="py-2 px-3">
+                    {item.workflow_id && item.step_order && item.total_steps
+                      ? `${isAr ? "المرحلة" : "Stage"} ${item.step_order} / ${item.total_steps}`
+                      : (isAr ? "مرحلة واحدة" : "Single stage")}
                   </td>
                   <td className="py-2 px-3 uppercase font-semibold">{item.status}</td>
                   <td className="py-2 px-3 text-end">
@@ -261,6 +267,27 @@ export const ApprovalsInboxView: React.FC<ApprovalsInboxViewProps> = ({
             </button>
           </div>
           <p className="text-slate-700 dark:text-slate-300">{selected.summary}</p>
+          {selected.workflow_id && (
+            <div data-testid="approval-stage-progress" className="rounded border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <div className="font-semibold">
+                {isAr ? "تقدم سلسلة الاعتماد" : "Approval workflow progress"}:
+                {" "}{selected.step_order} / {selected.total_steps}
+                {selected.step_order === selected.total_steps
+                  ? (isAr ? " — المرحلة النهائية" : " — Final stage")
+                  : (isAr ? " — مرحلة وسيطة" : " — Intermediate stage")}
+              </div>
+              <div className="text-slate-500">
+                {isAr ? "الدور المطلوب:" : "Required role:"} {selected.required_role_code ?? "—"}
+              </div>
+              <ol className="list-decimal ps-5 space-y-1">
+                {(selected.prior_approvers ?? []).map((approver) => (
+                  <li key={approver.step_order}>
+                    {isAr ? "المرحلة" : "Stage"} {approver.step_order}: {approver.name ?? approver.user_id ?? "—"} — {approver.status}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           <p className="text-slate-500">{isAr ? "الأثر المتوقع:" : "Expected impact:"} {selected.expected_impact}</p>
           <div className="flex flex-wrap gap-4 text-[11px] font-mono-tabular text-slate-500">
             <span>Maker: {selected.maker_name}</span>
