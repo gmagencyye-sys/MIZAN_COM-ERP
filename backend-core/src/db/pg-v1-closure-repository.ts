@@ -630,7 +630,6 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
         await tx.query(`INSERT INTO public.approval_workflows(id,accounting_entity_id,workflow_code,document_kind,min_amount_minor,is_active,created_by_user_id,version,updated_at_utc,updated_by_user_id) VALUES($1,$2,$3,$4,$5::bigint,false,$6,1,$7::timestamptz,$6)`,[id,aeId,payload.workflow_code,payload.document_type,payload.min_amount_minor,ctx.actor.user_id,nowUtcIso]);
         for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,id,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
         const data=await loadApprovalWorkflowInTx(tx,aeId,id); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
-        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"approval_workflow.created",entityTable:"approval_workflows",entityId:id,documentNumber:data.workflow_code,summary:"Created M50 approval workflow",requestId:meta.request_id});
         await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,id,body,ctx.actor.user_id); return {statusCode:201,body};
       });}catch(err){mapClosurePgError(err);}
     },
@@ -648,7 +647,6 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
         await tx.query(`DELETE FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid`,[aeId,workflowId]);
         for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,workflowId,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
         const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
-        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"approval_workflow.updated",entityTable:"approval_workflows",entityId:workflowId,documentNumber:data.workflow_code,summary:"Updated M50 approval workflow",requestId:meta.request_id});
         await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
       });}catch(err){mapClosurePgError(err);}
     },
@@ -670,7 +668,6 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
         }
         await tx.query(`UPDATE public.approval_workflows SET is_active=$3,version=version+1,updated_at_utc=$4::timestamptz,updated_by_user_id=$5 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId,active,nowUtcIso,ctx.actor.user_id]);
         const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
-        await appendAuditInTx(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:active?"approval_workflow.activated":"approval_workflow.deactivated",entityTable:"approval_workflows",entityId:workflowId,documentNumber:data.workflow_code,summary:active?"Activated M50 approval workflow":"Deactivated M50 approval workflow for new submissions",requestId:meta.request_id});
         await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
       });}catch(err){mapClosurePgError(err);}
     },
@@ -2202,7 +2199,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
                 ON ai.entity_table = 'supplier_remittance_change_requests' AND rc.accounting_entity_id = ai.accounting_entity_id AND rc.id = ai.entity_id
               LEFT JOIN public.exchange_rate_proposals erp
                 ON ai.entity_table = 'exchange_rate_proposals' AND erp.accounting_entity_id = ai.accounting_entity_id AND erp.id = ai.entity_id
-              WHERE ai.accounting_entity_id = $1
+              WHERE ai.accounting_entity_id = $1 AND ai.status <> 'expired'
 
               UNION ALL
 
@@ -2716,6 +2713,13 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
           const chainId = workflowId ? randomUUID() : null;
           const totalSteps = workflowId ? workflowSteps.rows.length : 1;
           const requiredRoleCode = workflowId ? workflowSteps.rows[0]!.required_role_code : null;
+          // D7: a chain pinned to an older document version is retired so this submission restarts at stage one.
+          await tx.query(
+            `UPDATE public.approval_instances SET status='expired', decided_at_utc=$5::timestamptz
+             WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
+               AND workflow_id IS NOT NULL AND snapshot_document_version IS DISTINCT FROM $4::bigint`,
+            [aeId, entityTable, payload.document_id, snap.version, nowUtcIso]
+          );
           const dupRes = await tx.query<{ id: string }>(
             `SELECT id FROM public.approval_instances
              WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid AND status = 'pending'

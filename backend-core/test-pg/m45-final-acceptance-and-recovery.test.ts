@@ -1,3 +1,6 @@
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
@@ -1635,4 +1638,168 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     }
   });
 
+  it("18) direct DML on workflow definitions cannot skip versioning, RBAC or activation checks", async () => {
+    const t = await setupM50Expense("m50wfdml", 2);
+    try {
+      const ae = t.env.aeA;
+      const wf = (await t.db.adminExec.query<{ id: string }>(`SELECT id FROM public.approval_workflows WHERE accounting_entity_id=$1`, [ae])).rows[0]!.id;
+      const asOwner = (sql: string, params: unknown[]) => asPrincipal(t, t.env.ownerA, (tx) => tx.query(sql, params));
+      await assert.rejects(asOwner(`UPDATE public.approval_workflows SET is_active=false WHERE id=$1`, [wf]), /next version/i);
+      await assert.rejects(asOwner(`UPDATE public.approval_workflows SET min_amount_minor=999999, version=version+1 WHERE id=$1`, [wf]), /immutable/i);
+      await assert.rejects(asPrincipal(t, t.env.viewerA, (tx) => tx.query(
+        `UPDATE public.approval_workflows SET is_active=false, version=version+1 WHERE id=$1`, [wf])), /owner or admin/i);
+      const insert = `INSERT INTO public.approval_workflows(id,accounting_entity_id,workflow_code,document_kind,min_amount_minor,is_active,created_by_user_id)
+        VALUES($1,$2,$3,'expense_claim',5,$4,$5)`;
+      await assert.rejects(asOwner(insert, [randomUUID(), ae, "RAW-ACTIVE", true, t.env.ownerA]), /created inactive/i);
+      const rawId = randomUUID();
+      await asOwner(insert, [rawId, ae, "RAW-EMPTY", false, t.env.ownerA]);
+      await assert.rejects(asOwner(`UPDATE public.approval_workflows SET is_active=true, version=version+1 WHERE id=$1`, [rawId]), /eligible approvers/i);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("19) D7: a stale chain is refused on raw SQL and resubmission restarts at stage one", async () => {
+    const t = await setupM50Expense("m50restart", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      assert.equal((await t.decide(String(first["id"]), "tok-m45-checker-a", "approve", "one")).status, 200);
+      const pending = (await chainOf(t, t.docId)).find((r) => r.status === "pending")!;
+      const raw = (sql: string, params: unknown[]) => asPrincipal(t, t.env.checkerA2, (tx) => tx.query(sql, params));
+      await assert.rejects(raw(`UPDATE public.approval_instances SET status='expired' WHERE id=$1`, [pending.id]), /only stale/i);
+      await t.db.adminExec.query(`UPDATE public.expenses SET amount_minor=2500, version=version+1 WHERE id=$1::uuid`, [t.docId]);
+      await assert.rejects(raw(`UPDATE public.approval_instances SET status='approved', checker_user_id=$2::uuid, decided_at_utc=now() WHERE id=$1`,
+        [pending.id, t.env.checkerA2]), /snapshot is stale/i);
+      await assert.rejects(t.db.adminExec.query(`UPDATE public.expenses SET version=1 WHERE id=$1::uuid`, [t.docId]), /cannot go backwards/i);
+      const again = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a",
+        { document_type: "expense_claim", document_id: t.docId }, "restart-submit");
+      assert.equal(again.status, 201, JSON.stringify(again.json));
+      const rows = (await t.db.adminExec.query<{ status: string; step_order: number }>(
+        `SELECT status, step_order FROM public.approval_instances WHERE accounting_entity_id=$1 AND entity_id=$2::uuid ORDER BY status, step_order`,
+        [t.env.aeA, t.docId])).rows.map((r) => `${r.status}:${r.step_order}`);
+      assert.deepEqual(rows, ["approved:1", "expired:2", "pending:1"]);
+      const audit = await t.db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs WHERE entity_id=$1 AND action='approval.expired'`, [pending.id]);
+      assert.equal(audit.rows[0]?.cnt, 1);
+      const inbox = await t.api("GET", `${t.base}/approvals?document_type=expense_claim`, t.env.aeA, "tok-m45-checker-a");
+      assert.equal(inbox.status, 200, JSON.stringify(inbox.json));
+      assert.doesNotMatch(JSON.stringify(inbox.json), /"status":"expired"/);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("20) D8: a raw stage decision cannot commit without exactly one audit row", async () => {
+    const t = await setupM50Expense("m50audit", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      await asPrincipal(t, t.env.checkerA, (tx) => tx.query(
+        `UPDATE public.approval_instances SET status='approved', checker_user_id=$2::uuid, decided_at_utc=now() WHERE id=$1`,
+        [String(first["id"]), t.env.checkerA]));
+      const audit = await t.db.adminExec.query<{ actor_user_id: string }>(
+        `SELECT actor_user_id FROM public.audit_logs WHERE entity_id=$1 AND action='approval.approved'`, [String(first["id"])]);
+      assert.deepEqual(audit.rows.map((r) => r.actor_user_id), [t.env.checkerA]);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("21) D5/D8: a full three-stage chain posts once, audits every stage and reconciles all ledgers", async () => {
+    const t = await setupM50Expense("m50three", 1);
+    try {
+      await t.db.adminExec.query(`UPDATE public.accounting_entity_memberships SET role_code='admin'
+        WHERE accounting_entity_id=$1 AND principal_id=$2`, [t.env.aeA, t.env.viewerA]);
+      await addWorkflow(t, "THREE", "expense_claim", "1", 3);
+      await t.db.adminExec.query(`INSERT INTO public.expense_claim_lines
+        (accounting_entity_id, expense_id, line_no, expense_account_id, description, amount_minor)
+        SELECT accounting_entity_id, id, 1, expense_account_id, description, amount_minor FROM public.expenses WHERE id=$1::uuid`, [t.docId]);
+      let id = String((await t.submit("tok-m45-owner-a"))["id"]);
+      for (const [i, token] of ["tok-m45-checker-a", "tok-m45-checker-a2", "tok-m45-viewer-a"].entries()) {
+        assert.equal(await t.glRows(), 0, "no GL effect before the final stage");
+        const res = await t.decide(id, token, "approve", `stage-${i + 1}`);
+        assert.equal(res.status, 200, JSON.stringify(res.json));
+        id = (await chainOf(t, t.docId)).find((r) => r.status === "pending")?.id ?? id;
+      }
+      assert.deepEqual((await chainOf(t, t.docId)).map((r) => r.status), ["approved", "approved", "approved"]);
+      const audit = await t.db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs a JOIN public.approval_instances ai ON ai.id=a.entity_id
+         WHERE ai.entity_id=$1::uuid AND a.action='approval.approved'`, [t.docId]);
+      assert.equal(audit.rows[0]?.cnt, 3);
+      const payable = randomUUID();
+      await t.db.adminExec.query(`INSERT INTO public.ledger_accounts
+        (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position, is_active, version)
+        VALUES ($1,$2,'2150','Expense Payable','liability','credit','SAR',true,false,true,1)`, [payable, t.env.aeA]);
+      await t.db.adminExec.query(`INSERT INTO public.posting_maps (accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+        VALUES ($1,'expense_payable',$2,true,$3)`, [t.env.aeA, payable, t.env.ownerA]);
+      const posted = await t.post(t.docId, "post-final");
+      assert.equal(posted.status, 200, JSON.stringify(posted.json));
+      const journals = await t.db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1`, [t.env.aeA]);
+      assert.equal(journals.rows[0]?.cnt, 1);
+      const views = (await t.db.adminExec.query<{ name: string }>(
+        `SELECT viewname AS name FROM pg_views WHERE schemaname='public' AND viewname LIKE 'v\\_reconciliation\\_%'`)).rows;
+      assert.deepEqual(views.map((v) => v.name).sort(), ["ap", "ar", "cash", "fixed_assets", "inventory"].map((n) => `v_reconciliation_${n}`));
+      for (const v of views) {
+        const bad = await t.db.adminExec.query<Record<string, unknown>>(
+          `SELECT * FROM public.${v.name} WHERE accounting_entity_id=$1 AND variance_minor<>0`, [t.env.aeA]);
+        assert.deepEqual(bad.rows, [], v.name);
+      }
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("22) migration 0041 applies under a NOSUPERUSER NOBYPASSRLS table owner", async () => {
+    const db = await createIsolatedDb("m50owner");
+    const role = `m50_owner_${randomUUID().slice(0, 8)}`;
+    const dir = mkdtempSync(join(tmpdir(), "m50-mig-"));
+    try {
+      for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR)) {
+        if (f.endsWith(".sql") && !f.startsWith("0041")) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+      }
+      await runForwardOnlyMigrations(db.adminExec, dir);
+      await db.adminExec.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+      await db.adminExec.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${role}`);
+      // a real migrator owns the functions it created in 0034, so it can execute the RLS context reader
+      await db.adminExec.query(`GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO ${role}`);
+      await db.adminExec.query(`DO $$ DECLARE r record; BEGIN
+        FOR r IN SELECT tablename FROM pg_tables WHERE schemaname='public' LOOP
+          EXECUTE format('ALTER TABLE public.%I OWNER TO ${role}', r.tablename);
+        END LOOP; END $$`);
+      const file = readdirSync(DEFAULT_MIGRATIONS_DIR).find((f) => f.startsWith("0041"))!;
+      await db.adminExec.query(`BEGIN; SET LOCAL ROLE ${role};\n${readFileSync(join(DEFAULT_MIGRATIONS_DIR, file), "utf8")}\n;COMMIT;`);
+      const state = await db.adminExec.query<{ implemented: boolean; forced: boolean }>(
+        `SELECT (SELECT is_implemented FROM public.universal_modules_registry WHERE module_code='M50') AS implemented,
+                (SELECT relforcerowsecurity FROM pg_class WHERE oid='public.universal_modules_registry'::regclass) AS forced`);
+      assert.deepEqual([state.rows[0]?.implemented, state.rows[0]?.forced], [true, true]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      await db.adminExec.query("ROLLBACK").catch(() => {});
+      await db.adminExec.query(`REASSIGN OWNED BY ${role} TO CURRENT_USER`).catch(() => {});
+      await db.adminExec.query(`DROP OWNED BY ${role}`).catch(() => {});
+      await db.adminExec.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+      await db.close();
+    }
+  });
+
+  it("23) an inactive unused workflow can be edited through the API, with one audit row per change", async () => {
+    const t = await setupM50Expense("m50edit", 2);
+    try {
+      const created = await t.api("POST", `${t.base}/approval-workflows`, t.env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-EDIT", document_type: "expense_claim", min_amount_minor: "7", steps: [{ required_role_code: "admin" }],
+      }, "edit-create");
+      assert.equal(created.status, 201, JSON.stringify(created.json));
+      const id = String((created.json["data"] as Record<string, unknown>)["id"]);
+      const updated = await t.api("PATCH", `${t.base}/approval-workflows/${id}`, t.env.aeA, "tok-m45-owner-a", {
+        expected_version: 1, workflow_code: "M50-EDIT", document_type: "expense_claim", min_amount_minor: "8",
+        steps: [{ required_role_code: "admin" }, { required_role_code: "owner" }],
+      }, "edit-update", 1);
+      assert.equal(updated.status, 200, JSON.stringify(updated.json));
+      const audit = await t.db.adminExec.query<{ action: string }>(
+        `SELECT action FROM public.audit_logs WHERE entity_id=$1 ORDER BY action`, [id]);
+      assert.deepEqual(audit.rows.map((r) => r.action), ["approval_workflow.created", "approval_workflow.updated"]);
+    } finally {
+      await t.db.close();
+    }
+  });
 });

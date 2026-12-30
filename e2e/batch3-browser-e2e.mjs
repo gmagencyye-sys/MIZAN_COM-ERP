@@ -3262,7 +3262,7 @@ async function main() {
       [aeId, operatorId]
     );
     await operatorPage.reload({ waitUntil: "networkidle" });
-    await signInAndSync(operatorPage, operatorEmail);
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
 
     console.log("M50_MULTI_STAGE_APPROVAL_BROWSER_E2E=PASS (workflow CRUD/activate/deactivate, stage progress, atomic next-stage, direct P0-2 guard, in-flight snapshot, final effect once, reload/signInAndSync)");
 

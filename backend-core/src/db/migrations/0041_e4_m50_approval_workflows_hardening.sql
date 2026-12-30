@@ -149,7 +149,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE v_actor uuid;
+DECLARE v_actor uuid; v_doc_version bigint;
 BEGIN
   IF TG_OP <> 'INSERT' THEN
     IF OLD.status <> 'pending' THEN
@@ -174,8 +174,14 @@ BEGIN
   END IF;
   IF NEW.workflow_id IS NULL THEN RETURN NEW; END IF;
   v_actor := public.fn_current_principal_id();
+  -- D7: the live document version, read by the database itself.
+  EXECUTE format('SELECT (to_jsonb(d)->>''version'')::bigint FROM public.%I d WHERE d.accounting_entity_id = $1 AND d.id = $2', NEW.entity_table)
+    INTO v_doc_version USING NEW.accounting_entity_id, NEW.entity_id;
 
   IF TG_OP = 'INSERT' THEN
+    IF NEW.snapshot_document_version IS DISTINCT FROM v_doc_version THEN
+      RAISE EXCEPTION 'M50 approval snapshot does not match the document version' USING ERRCODE = '23514';
+    END IF;
     IF NEW.status <> 'pending' OR NEW.checker_user_id IS NOT NULL THEN
       RAISE EXCEPTION 'M50 approval stages must start pending' USING ERRCODE = '23514';
     END IF;
@@ -202,13 +208,29 @@ BEGIN
          WHERE p.accounting_entity_id = NEW.accounting_entity_id AND p.chain_id = NEW.chain_id
            AND p.step_order = NEW.step_order - 1 AND p.status = 'approved' AND p.workflow_id = NEW.workflow_id
            AND p.entity_table = NEW.entity_table AND p.entity_id = NEW.entity_id
-           AND p.maker_user_id = NEW.maker_user_id) THEN
+           AND p.maker_user_id = NEW.maker_user_id
+           AND p.snapshot_document_version IS NOT DISTINCT FROM NEW.snapshot_document_version
+           AND p.snapshot_amount_base_minor IS NOT DISTINCT FROM NEW.snapshot_amount_base_minor) THEN
       RAISE EXCEPTION 'M50 next stage requires the previous stage approval' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
 
   IF NEW.status = 'pending' THEN RETURN NEW; END IF;
+  -- A stale stage can only be retired, which frees the document for a new chain from stage one.
+  IF NEW.status = 'expired' THEN
+    IF NEW.checker_user_id IS NOT NULL OR v_actor IS NULL
+       OR OLD.snapshot_document_version IS NOT DISTINCT FROM v_doc_version THEN
+      RAISE EXCEPTION 'M50 only stale approval stages can expire' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.snapshot_document_version IS DISTINCT FROM v_doc_version THEN
+    RAISE EXCEPTION 'M50 approval snapshot is stale' USING ERRCODE = '23514';
+  END IF;
+  IF NEW.status = 'rejected' AND NEW.entity_table NOT IN ('expenses','supplier_remittance_change_requests','exchange_rate_proposals') THEN
+    RAISE EXCEPTION 'M50 rejection is not supported for this document type' USING ERRCODE = '23514';
+  END IF;
   IF NEW.checker_user_id IS NULL OR NEW.checker_user_id = NEW.maker_user_id THEN
     RAISE EXCEPTION 'M50 resolution requires a checker distinct from the maker' USING ERRCODE = '23514';
   END IF;
@@ -233,7 +255,108 @@ CREATE TRIGGER trg_m50_immutable_resolved_approval_instance
 BEFORE INSERT OR UPDATE OR DELETE ON public.approval_instances
 FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_resolved_approval_instance();
 
-REVOKE DELETE ON public.approval_workflows, public.approval_steps FROM mizan_app;
+-- approval_steps keeps DELETE: the service rewrites an inactive, unused definition; the freeze trigger covers the rest.
+REVOKE DELETE ON public.approval_workflows FROM mizan_app;
+
+-- Direct DML on workflow definitions obeys the same invariants as the service layer.
+CREATE OR REPLACE FUNCTION public.fn_m50_guard_workflow_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_actor uuid; v_steps integer; v_owner_need integer; v_admin_need integer; v_owners integer; v_admins integer;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.is_active OR NEW.version <> 1 THEN
+      RAISE EXCEPTION 'M50 workflows must be created inactive at version 1' USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    IF NEW.id <> OLD.id OR NEW.accounting_entity_id <> OLD.accounting_entity_id THEN
+      RAISE EXCEPTION 'M50 workflow identity is immutable' USING ERRCODE = '55000';
+    END IF;
+    IF NEW.version <> OLD.version + 1 THEN
+      RAISE EXCEPTION 'M50 workflow changes require the next version' USING ERRCODE = '23514';
+    END IF;
+    IF (OLD.is_active OR EXISTS (SELECT 1 FROM public.approval_instances ai
+          WHERE ai.accounting_entity_id = OLD.accounting_entity_id AND ai.workflow_id = OLD.id))
+       AND ROW(NEW.workflow_code, NEW.document_kind, NEW.min_amount_minor)
+           IS DISTINCT FROM ROW(OLD.workflow_code, OLD.document_kind, OLD.min_amount_minor) THEN
+      RAISE EXCEPTION 'M50 active or used workflow definitions are immutable' USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  v_actor := public.fn_current_principal_id();
+  IF v_actor IS NULL OR NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships m
+       WHERE m.accounting_entity_id = NEW.accounting_entity_id AND m.principal_id = v_actor
+         AND m.status = 'active' AND m.role_code IN ('owner','admin')) THEN
+    RAISE EXCEPTION 'M50 workflow changes require an authenticated owner or admin' USING ERRCODE = '42501';
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active THEN
+    SELECT count(*), count(*) FILTER (WHERE s.required_role_code = 'owner'),
+           count(*) FILTER (WHERE s.required_role_code = 'admin')
+      INTO v_steps, v_owner_need, v_admin_need
+      FROM public.approval_steps s
+     WHERE s.accounting_entity_id = NEW.accounting_entity_id AND s.workflow_id = NEW.id;
+    SELECT count(*) FILTER (WHERE m.role_code = 'owner'), count(*) FILTER (WHERE m.role_code = 'admin')
+      INTO v_owners, v_admins
+      FROM public.accounting_entity_memberships m JOIN public.principals p ON p.id = m.principal_id
+     WHERE m.accounting_entity_id = NEW.accounting_entity_id AND m.status = 'active' AND p.status = 'active';
+    IF v_steps = 0 OR v_owners < v_owner_need OR v_admins < v_admin_need OR v_owners + v_admins < v_steps THEN
+      RAISE EXCEPTION 'M50 activation requires enough eligible approvers for every stage' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_m50_guard_approval_workflow
+BEFORE INSERT OR UPDATE ON public.approval_workflows
+FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_workflow_mutation();
+
+-- Every workflow definition change is audited in the same statement, whatever the write path.
+CREATE OR REPLACE FUNCTION public.fn_m50_audit_workflow()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_action text; v_summary text;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    v_action := 'approval_workflow.created'; v_summary := 'Created M50 approval workflow';
+  ELSIF NEW.is_active AND NOT OLD.is_active THEN
+    v_action := 'approval_workflow.activated'; v_summary := 'Activated M50 approval workflow';
+  ELSIF OLD.is_active AND NOT NEW.is_active THEN
+    v_action := 'approval_workflow.deactivated'; v_summary := 'Deactivated M50 approval workflow for new submissions';
+  ELSE
+    v_action := 'approval_workflow.updated'; v_summary := 'Updated M50 approval workflow';
+  END IF;
+  PERFORM public.fn_append_audit_log(NEW.accounting_entity_id, NULL, public.fn_current_principal_id(), '', '',
+    v_action, 'approval_workflows', NEW.id, NEW.workflow_code, v_summary, 'db-trigger:m50');
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER trg_m50_audit_approval_workflow
+AFTER INSERT OR UPDATE ON public.approval_workflows
+FOR EACH ROW EXECUTE FUNCTION public.fn_m50_audit_workflow();
+
+-- D8: every chain-stage outcome is audited in the same statement, whatever the write path.
+CREATE OR REPLACE FUNCTION public.fn_m50_audit_stage_outcome()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_doc jsonb;
+BEGIN
+  EXECUTE format('SELECT to_jsonb(d) FROM public.%I d WHERE d.accounting_entity_id = $1 AND d.id = $2', NEW.entity_table)
+    INTO v_doc USING NEW.accounting_entity_id, NEW.entity_id;
+  -- actor name and role are resolved inside fn_append_audit_log from the signed principal
+  PERFORM public.fn_append_audit_log(NEW.accounting_entity_id, NULL, public.fn_current_principal_id(), '', '',
+    'approval.' || NEW.status, 'approval_instances', NEW.id,
+    COALESCE(v_doc->>'document_number', left(NEW.entity_id::text, 8)),
+    'Approval ' || NEW.status || ' for ' || NEW.entity_table || ' stage ' || NEW.step_order || '/' || NEW.total_steps
+      || COALESCE(': ' || NEW.decision_note, ''),
+    'db-trigger:m50');
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER trg_m50_audit_approval_stage
+AFTER UPDATE ON public.approval_instances
+FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.workflow_id IS NOT NULL)
+EXECUTE FUNCTION public.fn_m50_audit_stage_outcome();
 
 -- P0-1 defense in depth: pending M50 chains cannot transition domain documents directly.
 CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
@@ -258,6 +381,9 @@ BEGIN
           AND n.value IS DISTINCT FROM v_old->n.key) THEN
     RAISE EXCEPTION 'M50 financial fields cannot change without a version bump while approval is pending' USING ERRCODE='23514';
   END IF;
+  IF v_pending AND (v_new->>'version')::bigint < (v_old->>'version')::bigint THEN
+    RAISE EXCEPTION 'M50 document version cannot go backwards while approval is pending' USING ERRCODE='23514';
+  END IF;
   IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
   IF v_pending THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
@@ -271,7 +397,11 @@ BEGIN
          AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL
        GROUP BY ai.chain_id
        HAVING count(*) FILTER (WHERE ai.status='approved') = max(ai.total_steps)
-          AND count(*) = max(ai.total_steps) AND min(ai.total_steps) = max(ai.total_steps)) THEN
+          AND count(*) = max(ai.total_steps) AND min(ai.total_steps) = max(ai.total_steps)
+          -- first transition out of review must match the version every stage approved
+          AND (v_old_status IN ('approved','posted','dispatched') OR (
+                min(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint
+            AND max(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint))) THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
