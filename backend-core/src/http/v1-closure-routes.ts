@@ -8,7 +8,10 @@ import {
 } from "../contracts/canonical-hash.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import {
-  ApprovalDocumentTypeSchema,\n  CreateApprovalWorkflowPayloadSchema,\n  UpdateApprovalWorkflowPayloadSchema,\n  ApprovalWorkflowVersionPayloadSchema,
+  ApprovalDocumentTypeSchema,
+  CreateApprovalWorkflowPayloadSchema,
+  UpdateApprovalWorkflowPayloadSchema,
+  ApprovalWorkflowVersionPayloadSchema,
   ApprovalStatusSchema,
   CreateAccountPayloadSchema,
   CreateFiscalPeriodPayloadSchema,

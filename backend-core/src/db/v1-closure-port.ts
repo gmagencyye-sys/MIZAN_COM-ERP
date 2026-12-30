@@ -9,7 +9,9 @@ import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js"
 import {
   type ApprovalDocumentType,
   type ApprovalInboxItem,
-  type ApprovalStatus,\n  type CreateApprovalWorkflowPayload,\n  type UpdateApprovalWorkflowPayload,
+  type ApprovalStatus,
+  type CreateApprovalWorkflowPayload,
+  type UpdateApprovalWorkflowPayload,
   CreateAccountPayloadSchema,
   CreateFiscalPeriodPayloadSchema,
   type CustomerStatementOutput,
@@ -36,7 +38,8 @@ import type { BackendCoreRepository, CommandExecutionResult } from "./persistenc
  * Powers HTTP contract tests and strictly matches PostgreSQL repository semantics.
  */
 
-export interface MizanV1ClosurePersistencePort {\n
+export interface MizanV1ClosurePersistencePort {
+
   listApprovalWorkflows(params: { readonly ctx: TrustedRequestContext }): Promise<{
     readonly accounting_entity_id: string;
     readonly items: readonly Record<string, unknown>[];
@@ -326,7 +329,8 @@ export function createInMemoryV1ClosurePersistencePort(
   const accounts = new Map<string, LedgerAccountOutput>();
   const postingMaps = new Map<string, PostingMapOutput>();
   const fiscalPeriods = new Map<string, FiscalPeriodOutput>();
-  const approvals = new Map<string, ApprovalInboxItem>();\n  const approvalWorkflows = new Map<string, Record<string, unknown>>();
+  const approvals = new Map<string, ApprovalInboxItem>();
+  const approvalWorkflows = new Map<string, Record<string, unknown>>();
   const idemStore = new Map<string, { actorId: string; requestHash: string; status: 200 | 201; body: Record<string, unknown> }>();
 
   function getIdem(aeId: string, key: string, actorId: string, hash: string, meta: ResponseMeta): CommandExecutionResult | null {
