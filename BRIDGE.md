@@ -1543,3 +1543,12 @@ NOT CHECKED
 - Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. C01–C09 remain NOT_VERIFIED. No E4 aggregate closure claimed; M50/PR #33 remains next but NOT STARTED.
 - Follow-ups remain: P2-5/P2-6/P3 from [127], plus P3-1/P3-2/P3-3 from [129].
 - STOP: no PR #33 or other new PR without a separate explicit Owner authorization.
+
+
+### [131] ChatGPT — MAIN PUSH CI #749 VERIFIED / FINAL BASELINE FOR PR #33
+- GitHub Actions Run #749 / `52645033998`: `completed`, conclusion `success`, exact `head_sha=8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`.
+- Jobs: 10 total, 10 completed, 10 SUCCESS, 0 failures. Verified via GitHub API job list. This includes PostgreSQL 16/17 RLS & concurrency, browser E2E (O2C, P2P/Inventory, Batch 3, mobile/tablet), Docker runtime/migrator, Firestore rules, Web PWA, and Android Build + Robolectric + Room v8 freeze check.
+- Re-verified live `main` points exactly to `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd` after Run #749 completed.
+- FINAL PR #33 BASELINE (pending explicit Owner authorization to start PR #33): base SHA `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`; migrations `0001..0040` = 40; `FORCE RLS = 152`.
+- Governance instruction from Owner: NEVER push commits directly to `main` outside PRs, including progress/documentation updates. Any documentation/progress changes must be carried inside the next authorized PR. This entry is recorded only on `coord/ai-bridge`; no change was made to `main`.
+- STOP: PR #33 / M50 is NOT STARTED. Await separate, explicit Owner authorization. No further branch or scope action authorized.
