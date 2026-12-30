@@ -52,6 +52,43 @@ export interface ApiHttpResult<T> {
   readonly conflictReason?: string;
 }
 
+export type M49AttachmentTargetTable =
+  | "sales_invoices" | "supplier_invoices" | "sales_orders" | "purchase_orders"
+  | "expenses" | "work_orders" | "projects";
+
+export interface M47SiteRecord {
+  readonly id: string;
+  readonly code: string;
+  readonly display_name: string;
+  readonly parent_site_id: string | null;
+  readonly is_main: boolean;
+  readonly is_active: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface M49AttachmentRecord {
+  readonly id: string;
+  readonly target_table: M49AttachmentTargetTable;
+  readonly target_id: string;
+  readonly file_name: string;
+  readonly mime_type: string;
+  readonly size_bytes: string;
+  readonly sha256_hex: string;
+  readonly status: "active" | "archived" | "purged";
+  readonly version: number;
+  readonly uploaded_at_utc: string;
+  readonly archived_at_utc: string | null;
+  readonly purge_after_utc: string | null;
+  readonly purged_at_utc: string | null;
+}
+
+export interface M49StorageUsage {
+  readonly used_storage_bytes: string;
+  readonly max_storage_bytes: string;
+}
+
 export interface TrialBalanceRow {
   readonly account_id: string;
   readonly account_code: string;
@@ -1425,7 +1462,7 @@ export class MizanWebApiClient {
     url: string,
     method: "GET" | "POST" | "PATCH" | "PUT",
     extraHeaders: Record<string, string>,
-    serializedBody?: string
+    serializedBody?: BodyInit
   ): Promise<Response> {
     const firstResponse = await this.fetchFn(url, {
       method,
@@ -5522,24 +5559,94 @@ export class MizanWebApiClient {
     );
   }
 
-}
+  private async requestRaw(method: "GET" | "POST", path: string, headers: Record<string, string> = {}, body?: BodyInit): Promise<Response> {
+    this.assertConfigured();
+    assertOnlineForFinancialOperation(this.isOnline());
+    return this.executeWithAuthRetry(`${this.baseUrl}${path}`, method, headers, body);
+  }
 
-export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
+  private async rawJsonResult<T>(response: Response): Promise<ApiHttpResult<T>> {
+    const parsed = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const errObj = parsed as { error?: { code?: string; message?: string; details?: { conflict_reason?: string } } } | undefined;
+      return {
+        ok: false, status: response.status, data: parsed as T | undefined,
+        errorCode: errObj?.error?.code ?? `HTTP_${response.status}`,
+        errorMessage: errObj?.error?.message ?? response.statusText,
+        ...(errObj?.error?.details?.conflict_reason ? { conflictReason: errObj.error.details.conflict_reason } : {}),
+      };
+    }
+    const unwrapped = parsed !== null && typeof parsed === "object" && "ok" in (parsed as Record<string, unknown>) && "data" in (parsed as Record<string, unknown>)
+      ? (parsed as { data: T }).data : parsed as T;
+    return { ok: true, status: response.status, data: unwrapped };
+  }
 
-export interface OnboardBootstrapRequest {
-  readonly entity_name: string;
-  readonly entity_profile_mode: EntityProfileMode;
-  readonly base_currency_code: string;
-  readonly workspace_id?: string;
-  readonly workspace_name?: string;
-  readonly entity_timezone?: string;
-  readonly legal_name?: string;
-  readonly tax_number?: string;
-  readonly country_code?: string;
-  readonly fiscal_year_code?: string;
-  readonly fiscal_period_start_date?: string;
-  readonly fiscal_period_end_date?: string;
-  readonly display_name?: string;
+  listSites(aeId: string) {
+    return this.requestJson<{ sites: M47SiteRecord[] }>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/sites`);
+  }
+
+  createSite(aeId: string, payload: { code: string; display_name: string; parent_site_id?: string | null; is_main?: boolean }) {
+    return this.requestJson<{ site: M47SiteRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/sites`, {
+      accountingEntityId: aeId, payload, wrapCommandEnvelope: true,
+    });
+  }
+
+  updateSite(aeId: string, siteId: string, payload: { code?: string; display_name?: string; parent_site_id?: string | null; is_active?: true; is_main?: true }, expectedVersion: number) {
+    return this.requestJson<{ site: M47SiteRecord }>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/sites/${encodeURIComponent(siteId)}`, {
+      accountingEntityId: aeId, payload, expectedVersion, wrapCommandEnvelope: true,
+    });
+  }
+
+  deactivateSite(aeId: string, siteId: string, expectedVersion: number) {
+    return this.requestJson<{ site: M47SiteRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/sites/${encodeURIComponent(siteId)}/deactivate`, {
+      accountingEntityId: aeId, payload: {}, expectedVersion, wrapCommandEnvelope: true,
+    });
+  }
+
+  listAttachments(aeId: string, targetTable?: M49AttachmentTargetTable, targetId?: string) {
+    const query = new URLSearchParams();
+    if (targetTable) query.set("target_table", targetTable);
+    if (targetId) query.set("target_id", targetId);
+    const encodedQuery = query.toString();
+    const suffix = encodedQuery ? `?${encodedQuery}` : "";
+    return this.requestJson<{ attachments: M49AttachmentRecord[]; storage: M49StorageUsage }>(
+      "GET", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments${suffix}`
+    );
+  }
+
+  async uploadAttachment(aeId: string, targetTable: M49AttachmentTargetTable, targetId: string, file: File): Promise<ApiHttpResult<{ attachment: M49AttachmentRecord }>> {
+    const bytes = await file.arrayBuffer();
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+    const sha256_hex = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join("");
+    const file_name = file.name.trim();
+    const payload = { target_table: targetTable, target_id: targetId, file_name, sha256_hex };
+    const path = `/api/v1/entities/${encodeURIComponent(aeId)}/attachments`;
+    const query = new URLSearchParams({ target_table: targetTable, target_id: targetId, file_name });
+    const response = await this.requestRaw("POST", `${path}?${query.toString()}`, {
+      "Content-Type": file.type,
+      "Idempotency-Key": generateIdempotencyKey(),
+      "X-Request-Hash": await computeCanonicalRequestHashV1({ method: "POST", path, accountingEntityId: aeId, payload }),
+    }, file);
+    return this.rawJsonResult(response);
+  }
+
+  async downloadAttachment(aeId: string, attachmentId: string): Promise<ApiHttpResult<Blob>> {
+    const response = await this.requestRaw("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments/${encodeURIComponent(attachmentId)}/content`);
+    if (!response.ok) return this.rawJsonResult<Blob>(response);
+    return { ok: true, status: response.status, data: await response.blob() };
+  }
+
+  archiveAttachment(aeId: string, attachmentId: string, expectedVersion: number) {
+    return this.requestJson<{ attachment: M49AttachmentRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments/${encodeURIComponent(attachmentId)}/archive`, {
+      accountingEntityId: aeId, payload: {}, expectedVersion, wrapCommandEnvelope: true,
+    });
+  }
+
+  purgeAttachment(aeId: string, attachmentId: string, expectedVersion: number, immediate: boolean) {
+    return this.requestJson<{ reclaimed_bytes: string; attachment: M49AttachmentRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments/${encodeURIComponent(attachmentId)}/purge`, {
+      accountingEntityId: aeId, payload: { immediate }, expectedVersion, wrapCommandEnvelope: true,
+    });
+  }
 }
 
 export interface WorkspaceItemSummary {
@@ -7452,6 +7559,27 @@ export interface TimeEntryItem {
   readonly rejection_reason: string | null;
   readonly created_at_utc: string;
   readonly updated_at_utc: string;
+
+}
+
+export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
+
+export interface OnboardBootstrapRequest {
+  readonly entity_name: string;
+  readonly entity_profile_mode: EntityProfileMode;
+  readonly base_currency_code: string;
+  readonly workspace_id?: string;
+  readonly workspace_name?: string;
+  readonly entity_timezone?: string;
+  readonly legal_name?: string;
+  readonly tax_number?: string;
+  readonly country_code?: string;
+  readonly fiscal_year_code?: string;
+  readonly fiscal_period_start_date?: string;
+  readonly fiscal_period_end_date?: string;
+  readonly display_name?: string;
+
+
 }
 
 export interface CreateProjectPayload {

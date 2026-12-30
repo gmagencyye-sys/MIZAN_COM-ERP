@@ -17,7 +17,7 @@ import {
   FirebaseIdTokenVerifier,
   type TokenRevocationChecker,
 } from "../security/firebase-jwt-verifier.js";
-import { createLocalFilesystemPrivateMediaStorage } from "../security/media-validator.js";
+import { createLocalFilesystemPrivateMediaStorage, MAX_ATTACHMENT_BYTES } from "../security/media-validator.js";
 import { createServerAiGateway } from "../security/server-ai-gateway.js";
 import type { TokenVerifier } from "../security/trusted-context.js";
 import { loadDbContextKey } from "../security/db-context.js";
@@ -118,7 +118,13 @@ export function createMizanNodeHttpServer(options: {
       const url = new URL(req.url ?? "/", `http://${host}`);
       const headers = toWebHeaders(req.headers);
       const method = (req.method ?? "GET").toUpperCase();
-      const bodyBuffer = await readBoundedBody(req, options.maxBodyBytes);
+      // M49 raw-binary upload is the only route that needs the 10 MiB attachment ceiling.
+      const isAttachmentUpload =
+        method === "POST" && /^\/api\/v1\/entities\/[0-9a-fA-F-]{36}\/attachments$/.test(url.pathname);
+      const bodyBuffer = await readBoundedBody(
+        req,
+        isAttachmentUpload ? Math.max(options.maxBodyBytes, MAX_ATTACHMENT_BYTES) : options.maxBodyBytes
+      );
 
       const requestInit: RequestInit = {
         method,

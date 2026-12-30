@@ -22,6 +22,7 @@ import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
 import { registerE2Routes } from "./e2-routes.js";
 import { registerE3Routes } from "./e3-routes.js";
 import { registerE4Routes } from "./e4-routes.js";
+import { registerSitesAttachmentsRoutes } from "./m47-m49-routes.js";
 import { registerHrPayrollRoutes } from "./hr-payroll-routes.js";
 import { registerRentalLeasesRoutes } from "./rental-leases-routes.js";
 import { registerProjectsTimeTrackingRoutes } from "./projects-time-routes.js";
@@ -1363,6 +1364,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     membershipStore: deps.membershipStore,
     persistence,
     clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- M47 Sites + M49 Attachments ---
+  registerSitesAttachmentsRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    mediaStorage,
     buildMeta,
     requireIdempotencyKeyHeader,
   });

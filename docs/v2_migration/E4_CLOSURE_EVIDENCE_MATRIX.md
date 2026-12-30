@@ -427,3 +427,21 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 - Main baseline after PR #30: 39 migrations (`0001..0039`), FORCE RLS = 152, canonical permissions = 257.
 - PR #30 used the Owner-authorized override of pending Claude exact-head review; do not describe the merge as Claude-approved. OpenAPI P2-01 was repaired before merge. P3-02, P3-03 and P3-06 remain tracked, not closed.
 - This table records Web/REST/PG CI closure evidence only. It does not set Android rows to MATCHED, close E4 as an aggregate, or verify C01–C09.
+
+
+## PR #32 — M47 / M49 evidence (2026-12-30)
+
+| Area | Evidence / current status |
+|---|---|
+| Migration / RLS | Migration 0040 only; FORCE RLS remains 152. Reclaim SECURITY DEFINER ownership is explicitly `mizan_owner` with NOSUPERUSER/NOBYPASSRLS and scoped grants/policy. Search path: `pg_catalog, pg_temp`. |
+| PostgreSQL tests | Added `e4-m47-m49-sites-attachments.pg.test.ts`; includes site caps/cycles/main transfer, active warehouse/open work-order blockers, attachment validation, orphan cleanup after DB insert failure, target-read authorization, archive/purge replay, negative RELEASE and 0.00 GL delta. Run #745 passed 10/10 on prior exact HEAD `1c376269`; [127] then identified the reactivation quota/parent gap and the missing-target 404 regression, now addressed in this repair commit. |
+| Web | Added `SitesAttachmentsView.tsx` and API client methods; AR/EN, RTL/LTR, Light/Dark tokens, Online-Only and permission-gated controls. Run #745 passed 10/10 on prior exact HEAD; [127] identified missing focused Web coverage, added in this repair commit. |
+| Chromium | Extended Batch 3 browser runner with M47 create/edit/main transfer/reload and M49 upload/archive/purge assertions, quota RELEASE and unchanged GL balance. Run #745 passed 10/10 on prior exact HEAD; this repair does not alter the browser runner. |
+| D8 flags | Existing registry flags retained; no permission catalog changes. |
+
+
+## PR #32 — M47/M49 exact-head Run #739 and [118] repair status (2026-12-30)
+
+- Run #739 (52623864255) was prior-head evidence only. Run #745 (52638594351) completed 10/10 SUCCESS on exact PR HEAD 1c3762694f9a44fcd1ab7a615c802354bc186df9; it includes the post-reload/re-auth browser assertion and is recorded in RELEASE_READY comment 8201545770.
+- Claude FINDINGS [127] closed the prior [118] review items except the newly identified P1 reactivation bypass and documented P2/P3 gaps. This repair addresses P1-1, restores 404 for null/missing attachment targets while preserving 409 for final targets, adds focused Web behavior tests, and corrects the stale status statements. Run #745 predates this repair commit; no new run number or result is asserted in this matrix.
+- P3 debts: Drizzle sites version >= 1 CHECK; audit assertions for site.updated/site.deactivated; purge cancel and post-expiry immediate=false tests; post-reload parent/main reassertion; failed-save form retention; preserving edits when status is set inactive. Full 0001–0040 under one NOSUPERUSER/NOBYPASSRLS migrator remains unproven because protected 0022/0023 are admin-bootstrapped.

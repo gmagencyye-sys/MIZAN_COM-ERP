@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0038 + 152 FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0040 + 152 FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -281,7 +281,9 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 39, "Expected all 39 forward-only migrations (0001..0038)");
+    assert.equal(appliedMigrations.length, 40, "Expected all 40 forward-only migrations (0001..0040)");
+    assert.equal(appliedMigrations[38]?.filename, "0039_e4_m44_m46_bookings_crm_hardening.sql");
+    assert.equal(appliedMigrations[39]?.filename, "0040_e4_m47_m49_sites_attachments_hardening.sql");
     assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
     assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
@@ -5720,6 +5722,130 @@ async function main() {
     assert.ok(pgCheck.actions.includes("cost_center.create"), "Audit log must contain cost_center.create");
     assert.ok(pgCheck.actions.includes("budget.create"), "Audit log must contain budget.create");
     assert.ok(pgCheck.actions.includes("budget.approve"), "Audit log must contain budget.approve");
+
+    // M47 + M49 — real Chromium Online-Only UI lifecycle (sites, target-read upload, archive, purge).
+    await adminExec.query(
+      `INSERT INTO public.projects (id, accounting_entity_id, project_code, name, currency_code, status)
+       VALUES ($1,$2,$3,'M47 M49 Browser E2E Project','SAR','active')`,
+      [randomUUID(), aeId, `M47M49-${suffix}`]
+    );
+    const m47M49Project = await pool.query(
+      "SELECT id FROM public.projects WHERE accounting_entity_id=$1 AND project_code=$2",
+      [aeId, `M47M49-${suffix}`]
+    );
+    const m47M49ProjectId = m47M49Project.rows[0]?.id;
+    assert.ok(m47M49ProjectId, "M47/M49 E2E target project must exist");
+    const m47M49NetBefore = await pool.query(
+      "SELECT COALESCE(sum(p.amount_minor),0)::text AS net FROM public.postings p WHERE p.accounting_entity_id=$1",
+      [aeId]
+    );
+
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.waitForSelector('[data-testid="operations-tab-sites-attachments"]');
+    const [m47SitesListResponse, m49AttachmentsListResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith(`/entities/${aeId}/sites`)),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith(`/entities/${aeId}/attachments`)),
+      checkerPage.click('[data-testid="operations-tab-sites-attachments"]'),
+    ]);
+    assert.equal(m47SitesListResponse.status(), 200, "M47 sites must load from the live API");
+    assert.equal(m49AttachmentsListResponse.status(), 200, "M49 attachments must load from the live API");
+    await checkerPage.getByTestId("m47-m49-workspace").waitFor();
+
+    const m47SiteCode = `E2E-${suffix}`;
+    const m47SiteName = `E2E Site ${suffix}`;
+    const m47Parent = await pool.query("SELECT id FROM public.sites WHERE accounting_entity_id=$1 AND is_main=true LIMIT 1", [aeId]);
+    assert.ok(m47Parent.rows[0]?.id, "M47 parent site must exist");
+    await checkerPage.getByTestId("m47-site-parent").selectOption(String(m47Parent.rows[0].id));
+    await checkerPage.getByTestId("m47-site-code").fill(m47SiteCode);
+    await checkerPage.getByTestId("m47-site-name").fill(m47SiteName);
+    const [m47CreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/entities/${aeId}/sites`)),
+      checkerPage.getByTestId("m47-create-site").click(),
+    ]);
+    assert.equal(m47CreateResponse.status(), 201, "M47 site create must return 201");
+    const m47CreateBody = await m47CreateResponse.json();
+    const m47CreatedSiteId = m47CreateBody?.data?.site?.id;
+    assert.ok(m47CreatedSiteId, "M47 site ID must be returned");
+    const m47SiteRow = checkerPage.getByTestId(`m47-site-${m47CreatedSiteId}`);
+    await m47SiteRow.waitFor();
+    await m47SiteRow.getByText(/Parent:/).waitFor();
+    await m47SiteRow.getByTestId(`m47-edit-site-${m47CreatedSiteId}`).click();
+    await checkerPage.getByTestId("m47-edit-site-code").fill(`${m47SiteCode}-EDIT`);
+    await checkerPage.getByTestId("m47-edit-site-name").fill(`${m47SiteName} Edited`);
+    const [m47EditResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/sites/${m47CreatedSiteId}`)),
+      checkerPage.getByTestId("m47-edit-site-form").locator('button[type="submit"]').click(),
+    ]);
+    assert.equal(m47EditResponse.status(), 200, "M47 site edit must return 200");
+    await m47SiteRow.getByText(`${m47SiteName} Edited`, { exact: false }).waitFor();
+    const [m47MainTransferResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/sites/${m47CreatedSiteId}`)),
+      m47SiteRow.getByTestId(`m47-main-site-${m47CreatedSiteId}`).click(),
+    ]);
+    assert.equal(m47MainTransferResponse.status(), 200, "M47 main-site transfer must return 200");
+    await m47SiteRow.getByText(/الرئيسي|Main/).waitFor();
+
+    await checkerPage.selectOption('[data-testid="m49-target-table"]', "projects");
+    await checkerPage.getByTestId("m49-target-id").fill(String(m47M49ProjectId));
+    await checkerPage.getByTestId("m49-file-input").setInputFiles({
+      name: "m49-e2e-evidence.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\\n% M49 browser E2E\\n"),
+    });
+    const [m49UploadResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/entities/${aeId}/attachments`)),
+      checkerPage.getByTestId("m49-upload").click(),
+    ]);
+    assert.equal(m49UploadResponse.status(), 201, "M49 upload must return 201");
+    const m49UploadBody = await m49UploadResponse.json();
+    const m49AttachmentId = m49UploadBody?.data?.attachment?.id;
+    assert.ok(m49AttachmentId, "M49 attachment ID must be returned");
+    const m49AttachmentRow = checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`);
+    await m49AttachmentRow.waitFor();
+
+    const [m49ArchiveResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49AttachmentId}/archive`)),
+      m49AttachmentRow.locator("button").nth(1).click(),
+    ]);
+    assert.equal(m49ArchiveResponse.status(), 200, "M49 archive must return 200");
+    await m49AttachmentRow.getByText(/مؤرشف|Archived/).waitFor();
+    await m49AttachmentRow.getByTestId(`m49-purge-${m49AttachmentId}`).click();
+    await checkerPage.getByTestId("m49-purge-confirm").getByText(/permanent and cannot be undone/i).waitFor();
+    const [m49PurgeResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49AttachmentId}/purge`)),
+      checkerPage.getByTestId("m49-confirm-purge").click(),
+    ]);
+    assert.equal(m49PurgeResponse.status(), 200, "M49 purge must return 200");
+    await m49AttachmentRow.getByText(/محذوف نهائياً|Purged/).waitFor();
+
+    const m49Persisted = await pool.query(
+      `SELECT a.status, a.quota_reclaimed_at_utc,
+              (SELECT count(*)::int FROM public.quota_usage_ledger l
+                WHERE l.accounting_entity_id=a.accounting_entity_id
+                  AND l.operation_type='RELEASE' AND l.reference_document_id=a.id) AS release_count,
+              (SELECT min(l.delta_amount)::text FROM public.quota_usage_ledger l
+                WHERE l.accounting_entity_id=a.accounting_entity_id
+                  AND l.operation_type='RELEASE' AND l.reference_document_id=a.id) AS release_delta
+         FROM public.document_attachments a WHERE a.accounting_entity_id=$1 AND a.id=$2`,
+      [aeId, m49AttachmentId]
+    );
+    assert.equal(m49Persisted.rows[0]?.status, "purged");
+    assert.ok(m49Persisted.rows[0]?.quota_reclaimed_at_utc);
+    assert.equal(m49Persisted.rows[0]?.release_count, 1);
+    assert.ok(BigInt(m49Persisted.rows[0]?.release_delta ?? "0") < 0n, "M49 RELEASE must be negative");
+    const m47M49NetAfter = await pool.query(
+      "SELECT COALESCE(sum(p.amount_minor),0)::text AS net FROM public.postings p WHERE p.accounting_entity_id=$1",
+      [aeId]
+    );
+    assert.equal(m47M49NetAfter.rows[0]?.net, m47M49NetBefore.rows[0]?.net, "M47/M49 must not alter the GL balance (0.00 variance)");
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.waitForSelector('[data-testid="operations-tab-sites-attachments"]');
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await m47SiteRow.getByText(`${m47SiteName} Edited`, { exact: false }).waitFor();
+    await checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`).getByText(/Purged|محذوف نهائياً/).waitFor();
+    console.log("M47_M49_BROWSER_E2E=PASS (site create/edit/hierarchy/main transfer, upload/archive/confirmed purge, reload+signInAndSync, negative RELEASE, zero GL variance)");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);

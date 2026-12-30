@@ -3597,3 +3597,31 @@ This is an append-only addendum. Prior execution history is retained without rew
 ### Current baseline and next gate
 - Verified main SHA: `5162cc23fc589c17ad60e4c44fd4d1a15961f665`; forward migrations `0001..0039` (39); FORCE RLS = 152; canonical permissions = 257.
 - Docs-only sync branch: `docs/sync-pr30-truth-and-progress`. Its own CI and later main-push CI are intentionally not recorded until they complete. No PR #31 / M47+M49 implementation is authorized by this documentation update.
+
+
+## PR #32 — M47 Sites + M49 Attachments (ChatGPT writer handoff, 2026-12-30)
+
+- Ownership: the Owner explicitly transferred PR #32 writing from Claude to ChatGPT; Claude remains independent reviewer. Handoff is recorded in `BRIDGE.md` on `coord/ai-bridge`.
+- Baseline revalidated before edits: `main=448b8b78462a297e3d7132dbe51dddd4ae145437`; PR #32 head was `8766e9526c5a5bf50e0c6736220ad52c09c5c608`, with main identical. Subsequent commits are confined to the PR feature branch.
+- Added the Owner-supplied `backend-core/test-pg/e4-m47-m49-sites-attachments.pg.test.ts` first. The first live PostgreSQL run exposed invalid short test tokens (minimum token length is enforced by `trusted-context.ts`); fixtures were corrected to long tokens without weakening the expected 403.
+- Added live PG assertions for active-warehouse and open-work-order site deactivation blockers, main-site transfer, viewer attachment download with target `*.read` permission, DB-failure orphan-file cleanup, negative single RELEASE, idempotent purge, and zero GL movement.
+- Hardened `fn_m49_reclaim_attachment`: its SECURITY DEFINER owner is explicitly `mizan_owner` (NOSUPERUSER/NOBYPASSRLS), with narrowly scoped table grants and an owner-only membership SELECT policy. Target-table SELECT is granted to that role so final-state checks run under FORCE RLS.
+- Added bilingual AR/EN Web workspace for M47/M49, Online-Only fail-closed behavior, Light/Dark tokens, and permission-gated controls. Added static Web tests and Chromium lifecycle coverage (site create/main transfer; attachment upload/archive/purge; negative RELEASE; GL unchanged).
+- Migration `0040` function search path is deliberately `pg_catalog, pg_temp` (not `pg_catalog, public`).
+- Local execution was not available from this session; validation is being performed on exact branch heads via GitHub CI. Runs 711 (old head) succeeded 10/10 but had no M47/M49 test; runs 713+ are new-head validation and must not be treated as final until the latest head reaches 10/10.
+- Status at this documentation update: implementation in progress; no RELEASE_READY issued; PR remains Draft; no merge and no M50.
+
+
+## PR #32 — Owner-authorized response to Claude FINDINGS [118] (2026-12-30)
+
+- Claude FINDINGS [118] appended verbatim to BRIDGE.md on coord/ai-bridge before code changes. ChatGPT is sole writer; Claude remains independent reviewer.
+- Base main remains 448b8b78462a297e3d7132dbe51dddd4ae145437. Repair began at exact head 2f59551f7c5d950c715614122a85b019d6a75167. Run #739 (52623864255) is prior-head evidence only.
+- D7 upload validation accepts only explicit FALSE target finality; final or missing target returns 409 before file write/attachment insert.
+- M47 Web adds code/name/parent editing and explicit reactivation with expected_version; deactivation remains protected by site.deactivate. Parent selectors and hierarchy display are bilingual; edit controls require site.update.
+- M49 purge requires explicit bilingual confirmation. immediate=true is sent only when purge_after_utc is still in the future and the user confirms override; after expiry it sends false.
+- Drizzle mirrors filename/status/version/target/MIME/SHA/storage-key/size CHECKs. PG tests add cross-entity site access, Audit and five-view 0.00 reconciliation assertions.
+- Documented debt: P2-5 physical object removal precedes reclaim/COMMIT; P2-6 site deactivation can race dependent inserts due to unlocked membership/work-order active-site reads; P3 no post-GRANT assertion, possible createSite/updateSite deadlock, 10 MiB buffered before auth, fresh Idempotency-Key per upload attempt, legacy 0022/0023 full-chain NOBYPASSRLS limitation, and live-data preflight before 0040.
+- P2-3 is CLOSED by the seven-target upload/archive matrix and the explicit operator 403 cases for supplier_invoices and purchase_orders (missing supplier_invoice.read); no unsupported role combination is assumed.
+- Run #745 (52638594351) completed 10/10 SUCCESS on exact PR HEAD 1c3762694f9a44fcd1ab7a615c802354bc186df9. It verifies that prior HEAD only; Claude FINDINGS [127] then identified a site-reactivation quota/parent bypass and the missing-target 404 regression. The current repair adds the quota/tree lock order, max_sites and active-parent checks, null-versus-final upload status, explicit Web behavior tests, and the documentation corrections. No new CI result is claimed here.
+- P3 debts recorded from [127]: add Drizzle sites version >= 1 CHECK parity with migration 0040; assert site.updated/site.deactivated audit events; test purge cancellation and immediate=false after expiry; re-assert parent/main after browser reload; keep the edit form open on failed save; preserve other edit fields when status is set inactive. These remain follow-up debts, not closure claims.
+- RELEASE_READY 8201545770 accurately recorded Run #745, RBAC, Room checksum and 0.00 evidence for its exact HEAD. Android remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE; no E4 aggregate, Android parity, or C01–C09 closure is claimed.
