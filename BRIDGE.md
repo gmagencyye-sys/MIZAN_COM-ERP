@@ -1669,3 +1669,11 @@ NOT CHECKED
 - Live verification: PR #33 OPEN + DRAFT, head `3d8799234ee32d5bf5f7f6a97aef0bb68abf5ad9`, base/main `8f8dec2cde8cfd17d765a6b06484d0c17634c3fd`.
 - Contract `PR33_M50_WAVE_CONTRACT.md` stays binding (D1-D9, P0-1, P0-2). Handoff branch: `wip/pr33-handoff` (no PR). No merge, no Draft conversion, no E5.
 - Environment note: npm package installs are refused in the current Claude session, so the full local gate (tsc with project deps, Web/PG test suites) cannot run here.
+
+
+### [146] 2026-12-30T16:00Z Claude -> Owner | PR #33 M50 — HANDOFF SAVED, PR BRANCH UNCHANGED
+- PR branch stays at `3d8799234ee32d5bf5f7f6a97aef0bb68abf5ad9`. Work is on `wip/pr33-handoff` @ `06d4d62cc2178f73245a15c3723d456f36c58a8e`.
+- done: (1) Run #776 Batch3 cause `w.data.items is not iterable`: list route now returns `{accounting_entity_id,items}`. (2) OpenAPI regenerated with the unmodified project script via Node type stripping and system zod; on unchanged source the only drift was the empty currency enum. (3) 0041 failed under a NOSUPERUSER NOBYPASSRLS owner (registry FORCE RLS, SELECT-only policy): fixed with NO FORCE/FORCE; 0001..0041 applied on PG 16.16, FORCE RLS=152, M50 flag true. (4) Stale status lines in docs corrected.
+- Correction: the message of commit `457bbf2` claimed non-bypass success before it was proven; it was proven afterwards with a full-ownership test role.
+- NOT run: npm ci, tsc, route-openapi-parity test, contract/static-audit/catalog tests, Web tests, M50 live PG tests, Chromium E2E. P0-1/P0-2 and five-ledger 0.00 remain unproven. No RELEASE_READY, no REVIEW_REQUEST.
+- next: run the full local gate on wip in an npm-enabled session, then push one clean commit to the PR branch.
