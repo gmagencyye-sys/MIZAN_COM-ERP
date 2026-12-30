@@ -77,11 +77,11 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 40, "All 39 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 41, "All 41 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 40);
+    assert.equal(secondRun.length, 41);
     assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migrations 0026-0029 re-run must be 100% idempotent");
 
     // Verify 152 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027 + 2 in Migration 0028)

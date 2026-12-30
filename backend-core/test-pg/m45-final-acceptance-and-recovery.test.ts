@@ -276,7 +276,7 @@ function buildApp(runner: PgSessionRunner, tag: string) {
           method,
           path: path.split("?")[0]!,
           accountingEntityId: aeId,
-          payload,
+          payload: payload["command_id"] ? (payload["payload"] as Record<string, unknown>) : payload,
           ...(expectedVersion !== undefined ? { expectedVersion } : {}),
         });
         headers["X-Request-Hash"] = requestHash;
@@ -403,7 +403,7 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
   it("1) Table-driven approval acceptance for ALL 8 document types (domain_document & approval_instance flows, exact domain/inventory/GL impact, RBAC, RLS, idempotency replay)", async () => {
     const db = await createIsolatedDb("all8");
     try {
-      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 40);
+      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 41);
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       const env = await seedBaseTenant(db.adminExec, "a8");
       const api = buildApp(db.runner, "a8");
@@ -1085,6 +1085,41 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     }
   });
 
+  it("6) M50 expense claim: direct approve/post are blocked before the chain completes, post passes the guard after it", async () => {
+    const db = await createIsolatedDb("m50-post");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "m50p");
+      const api = buildApp(db.runner, "m50p");
+      const base = `/api/v1/entities/${env.aeA}`;
+      const transition = (action: string, key: string) => api("POST", `${base}/expenses/${docId}/transition`, env.aeA, "tok-m45-checker-a",
+        {command_id:randomUUID(),execution_mode:"CLOUD_LINKED_ONLINE_CENTRAL",schema_version:1,payload:{action,...(action==="post"?{confirm_post:true}:{})}}, key);
+      const created = await api("POST", `${base}/approval-workflows`, env.aeA, "tok-m45-owner-a", {
+        workflow_code: "M50-EXP-POST", document_type: "expense_claim", min_amount_minor: "0", steps: [{ required_role_code: "admin" }],
+      }, "m50p-create");
+      assert.equal(created.status, 201, JSON.stringify(created.json));
+      const workflowId = String((created.json["data"] as Record<string, unknown>)["id"]);
+      const activated = await api("POST", `${base}/approval-workflows/${workflowId}/activate`, env.aeA, "tok-m45-owner-a", { expected_version: 1 }, "m50p-activate", 1);
+      assert.equal(activated.status, 200, JSON.stringify(activated.json));
+      const docId = await seedPendingDoc(db.adminExec, env, "expense_claim", "M50-POST");
+      for (const action of ["approve", "post"]) {
+        const early = await transition(action, `m50p-early-${action}`);
+        assert.equal(early.status, 409, JSON.stringify(early.json));
+        assert.match(JSON.stringify(early.json), /M50_DIRECT_PATH_BLOCKED/);
+      }
+      const submitted = await api("POST", `${base}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: "expense_claim", document_id: docId }, "m50p-submit");
+      assert.equal(submitted.status, 201, JSON.stringify(submitted.json));
+      const instanceId = String((submitted.json["data"] as Record<string, unknown>)["id"]);
+      const decided = await api("POST", `${base}/approvals/${instanceId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve" }, "m50p-decide");
+      assert.equal(decided.status, 200, JSON.stringify(decided.json));
+      const posted = await transition("post", "m50p-post");
+      assert.doesNotMatch(JSON.stringify(posted.json), /M50_DIRECT_PATH_BLOCKED/);
+      console.log("M50_POST_AFTER_CHAIN", posted.status, JSON.stringify(posted.json));
+    } finally {
+      await db.close();
+    }
+  });
+
   it("5) M50 two-stage chain is atomic, blocks P0 bypasses, pins in-flight state and posts the final decision once", async () => {
     const db = await createIsolatedDb("m50-chain");
     try {
@@ -1161,8 +1196,9 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       assert.equal(noInterimPosting.rows[0]?.rates,0,"Intermediate stage must not invoke the native final approval service");
 
       const direct = await api("POST",`/api/v1/entities/${env.aeA}/exchange-rate-proposals/${docId}/review`,env.aeA,"tok-m45-checker-a",
-        {decision:"approve",note:"Attempt direct bypass"},"m50-p0-direct");
+        {command_id:randomUUID(),execution_mode:"CLOUD_LINKED_ONLINE_CENTRAL",schema_version:1,payload:{decision:"approved",review_note:"Attempt direct bypass"}},"m50-p0-direct");
       assert.equal(direct.status,409,"P0-2 direct route must fail closed while a chain is pending");
+      assert.match(JSON.stringify(direct.json),/M50_DIRECT_PATH_BLOCKED/);
 
       const deactivated = await api("POST",`/api/v1/entities/${env.aeA}/approval-workflows/${workflowId}/deactivate`,env.aeA,"tok-m45-owner-a",
         {expected_version:2},"m50-deactivate-inflight",2);

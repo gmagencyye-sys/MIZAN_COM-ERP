@@ -619,7 +619,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
           );
           const exp = eRes.rows[0];
           if (!exp) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Expense claim not found.");
-          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{postApprovalStep:payload.action==="post",aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
           if (expectedVersion !== undefined && Number(exp["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Expense claim version conflict.");
           }
@@ -2101,7 +2101,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, runId]
           );
           const run = rRes.rows[0];
-          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"depreciation_run",documentId:runId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{postApprovalStep:payload.action==="post",aeId,documentType:"depreciation_run",documentId:runId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!run) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Depreciation run not found.");
           if (expectedVersion !== undefined && Number(run["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Depreciation run version conflict.");
@@ -2891,7 +2891,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, batchId]
           );
           const batch = bRes.rows[0];
-          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"fx_revaluation",documentId:batchId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{postApprovalStep:payload.action==="post",aeId,documentType:"fx_revaluation",documentId:batchId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!batch) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "FX revaluation batch not found.");
           if (expectedVersion !== undefined && Number(batch["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "FX revaluation batch version conflict.");
