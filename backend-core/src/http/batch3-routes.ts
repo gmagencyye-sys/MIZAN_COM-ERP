@@ -597,6 +597,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
     const perm =
       cmd.payload.action === "submit" ? "expense_claim.submit" : "expense_claim.approve";
     const { ctx, b3 } = await authAndPerm(c, perm);
+    if (cmd.payload.action === "approve") await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"expense_claim",documentId:expenseId});
     const res = await b3.transitionExpenseClaim({
       ctx,
       commandId: cmd.commandId,
@@ -893,6 +894,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
         ? "depreciation.post"
         : "depreciation.preview";
     const { ctx, b3 } = await authAndPerm(c, perm);
+    if (cmd.payload.action === "approve") await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"depreciation_run",documentId:runId});
     const res = await b3.transitionDepreciationRun({
       ctx,
       commandId: cmd.commandId,
@@ -991,6 +993,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
       requireIdempotencyKeyHeader,
     });
     const { ctx, b3 } = await authAndPerm(c, "approval.approve");
+    await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"exchange_rate_proposal",documentId:proposalId});
     const res = await b3.reviewExchangeRateProposal({
       ctx,
       commandId: cmd.commandId,
@@ -1060,6 +1063,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
       forbidLocalDraft: true,
     });
     const { ctx, b3 } = await authAndPerm(c, "journal_entry.post");
+    if (cmd.payload.action === "approve") await persistence.v1Closure.assertDirectApprovalAllowed({ctx,documentType:"fx_revaluation",documentId:batchId});
     const res = await b3.transitionFxRevaluationBatch({
       ctx,
       commandId: cmd.commandId,

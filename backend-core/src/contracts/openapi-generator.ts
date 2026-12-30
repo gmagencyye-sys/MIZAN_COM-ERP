@@ -2427,6 +2427,30 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Unified aging report with GL control reconciliation" }, ...standardErrorResponses },
         },
       },
+
+      "/entities/{ae_id}/approval-workflows": {
+        get: { operationId: "listApprovalWorkflows", summary: "List M50 multi-stage approval workflow definitions", parameters: [aeIdParam], responses: { "200": { description: "Workflow definitions including version and ordered stages" }, ...standardErrorResponses } },
+        post: {
+          operationId: "createApprovalWorkflow", summary: "Create an inactive M50 multi-stage approval workflow",
+          parameters: [aeIdParam,idempotencyHeaderParam,requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", additionalProperties: false, required: ["workflow_code","document_type","min_amount_minor","steps"], properties: { workflow_code: {type:"string",minLength:2,maxLength:64}, document_type: {type:"string",enum:["supplier_invoice","supplier_payment","stock_transfer","expense_claim","depreciation_run","fx_revaluation","remittance_change_request","exchange_rate_proposal"]}, min_amount_minor: {type:"string",pattern:"^(0|[1-9][0-9]*)$"}, steps: {type:"array",minItems:1,items:{type:"object",additionalProperties:false,required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}} } } } } },
+          responses: { "201": {description:"Workflow created inactive"}, ...standardErrorResponses }
+        }
+      },
+      "/entities/{ae_id}/approval-workflows/{workflow_id}": {
+        patch: {
+          operationId: "updateApprovalWorkflow", summary: "Update an inactive and unused workflow with optimistic version check",
+          parameters: [aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],
+          requestBody: {required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version","workflow_code","document_type","min_amount_minor","steps"],properties:{expected_version:{type:"integer",minimum:1},workflow_code:{type:"string",minLength:2,maxLength:64},document_type:{type:"string"},min_amount_minor:{type:"string",pattern:"^(0|[1-9][0-9]*)$"},steps:{type:"array",minItems:1,items:{type:"object",required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}}}}}}},
+          responses: {"200":{description:"Workflow updated and version incremented"},"409":{description:"Stale version or immutable workflow"},...standardErrorResponses}
+        }
+      },
+      "/entities/{ae_id}/approval-workflows/{workflow_id}/activate": {
+        post: {operationId:"activateApprovalWorkflow",summary:"Activate workflow after eligible approver capacity check",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow activated"},"409":{description:"Stale version, duplicate threshold or insufficient approvers"},...standardErrorResponses}}
+      },
+      "/entities/{ae_id}/approval-workflows/{workflow_id}/deactivate": {
+        post: {operationId:"deactivateApprovalWorkflow",summary:"Deactivate workflow for new submissions only; in-flight chains remain pinned",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow deactivated"},"409":{description:"Stale version"},...standardErrorResponses}}
+      },
       "/entities/{ae_id}/approvals": {
         get: {
           operationId: "listApprovals",

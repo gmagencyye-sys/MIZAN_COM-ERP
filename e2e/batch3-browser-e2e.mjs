@@ -3041,6 +3041,8 @@ async function main() {
     assert.equal(m45PendingCheck.row?.checker_user_id, null, "checker_user_id must remain NULL after 409 SELF_APPROVAL_FORBIDDEN");
     assert.equal(m45PendingCheck.approvedAudits, 0, "No approval.approved audit event may exist before Checker approves");
 
+    await checkerPage.getByTestId("locale-toggle-btn").click();
+    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes("صندوق الاعتمادات الموحد"));
     await syncPageToTab(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
     await Promise.all([
@@ -3081,6 +3083,9 @@ async function main() {
       checkerPage.click('[data-testid="governance-tab-workflows"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="approval-workflows-view"]');
+    assert.ok((await checkerPage.textContent('[data-testid="approval-workflows-view"]'))?.includes("إدارة سلاسل الاعتماد متعددة المراحل"));
+    await checkerPage.getByTestId("locale-toggle-btn").click();
+    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approval-workflows-view"]')?.textContent ?? "").includes("Multi-stage approval workflows"));
     await checkerPage.getByTestId("approval-workflow-code").fill(m50WorkflowCode);
     await checkerPage.locator('[data-testid="approval-workflows-view"] select').nth(0).selectOption("exchange_rate_proposal");
     await checkerPage.locator('[data-testid="approval-workflows-view"] input').nth(1).fill("0");
@@ -3111,6 +3116,7 @@ async function main() {
        ) VALUES ($1,$2,$3,'USD','SAR','2026-05-31',3.760000,'manual','pending',$4,'Tariq Batch3 Maker',$5,$6)`,
       [m50ProposalId, aeId, m50ProposalDoc, makerId, `m50-e2e-${suffix}`, "d".repeat(64)]
     );
+    const m50RatesBefore = await asOwner(aeId, (tx) => tx.query(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id=$1`,[aeId]));
     const m50Submit = await rawSignedPost(adminMakerAuth.idToken, "/approvals/submit", {
       document_type: "exchange_rate_proposal",
       document_id: m50ProposalId,
@@ -3149,13 +3155,13 @@ async function main() {
     const m50InterimEffects = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT
-           (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1 AND proposal_id=$2::uuid) AS rates,
+           (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates,
            (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
            (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings`,
         [aeId, m50ProposalId]
       )
     );
-    assert.equal(m50InterimEffects.rows[0].rates, 0);
+    assert.equal(m50InterimEffects.rows[0].rates, m50RatesBefore.rows[0].cnt, "Intermediate stage must not append an exchange-rate revision");
     assert.equal(m50InterimEffects.rows[0].journals, 0);
     assert.equal(m50InterimEffects.rows[0].postings, 0);
 
@@ -3194,6 +3200,8 @@ async function main() {
     await operatorPage.waitForSelector(`[data-testid="approval-open-${m50StageTwoId}"]`);
     await operatorPage.getByTestId(`approval-open-${m50StageTwoId}`).click();
     await operatorPage.waitForSelector('[data-testid="approval-stage-progress"]');
+    await operatorPage.getByTestId("locale-toggle-btn").click();
+    await operatorPage.waitForFunction(() => (document.querySelector('[data-testid="approval-stage-progress"]')?.textContent ?? "").includes("Approval workflow progress"));
     const m50ProgressText = await operatorPage.textContent('[data-testid="approval-stage-progress"]');
     assert.match(m50ProgressText ?? "", /2\s*\/\s*2/);
     assert.match(m50ProgressText ?? "", /Salma Batch3 Checker/);
