@@ -326,7 +326,7 @@ export function createInMemoryV1ClosurePersistencePort(
   const accounts = new Map<string, LedgerAccountOutput>();
   const postingMaps = new Map<string, PostingMapOutput>();
   const fiscalPeriods = new Map<string, FiscalPeriodOutput>();
-  const approvals = new Map<string, ApprovalInboxItem>();
+  const approvals = new Map<string, ApprovalInboxItem>();\n  const approvalWorkflows = new Map<string, Record<string, unknown>>();
   const idemStore = new Map<string, { actorId: string; requestHash: string; status: 200 | 201; body: Record<string, unknown> }>();
 
   function getIdem(aeId: string, key: string, actorId: string, hash: string, meta: ResponseMeta): CommandExecutionResult | null {
@@ -341,6 +341,40 @@ export function createInMemoryV1ClosurePersistencePort(
       requestHashVersion: REQUEST_HASH_VERSION,
     });
     return {
+    async listApprovalWorkflows({ ctx }) {
+      const aeId=ctx.entity.accounting_entity_id;
+      return {accounting_entity_id:aeId,items:[...approvalWorkflows.values()].filter(w=>w["accounting_entity_id"]===aeId)};
+    },
+    async createApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const id=randomUUID(); const data={id,accounting_entity_id:aeId,workflow_code:payload.workflow_code,document_type:payload.document_type,
+        min_amount_minor:payload.min_amount_minor,is_active:false,version:1,created_at_utc:nowUtcIso,
+        steps:payload.steps.map((step,i)=>({step_order:i+1,...step}))};
+      approvalWorkflows.set(id,data);
+      const body={ok:true,command_id:commandId,data,meta}; saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,201,body);
+      return {statusCode:201,body};
+    },
+    async updateApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,workflowId,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id; const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const old=approvalWorkflows.get(workflowId); if(!old||old["accounting_entity_id"]!==aeId)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+      if(old["version"]!==payload.expected_version)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},Number(old["version"]));
+      if(old["is_active"]===true)throw new MizanApiError("CONFLICT","Deactivate the workflow before editing it.");
+      const data={...old,workflow_code:payload.workflow_code,document_type:payload.document_type,min_amount_minor:payload.min_amount_minor,
+        version:payload.expected_version+1,updated_at_utc:nowUtcIso,steps:payload.steps.map((step,i)=>({step_order:i+1,...step}))};
+      approvalWorkflows.set(workflowId,data); const body={ok:true,command_id:commandId,data,meta};
+      saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,200,body); return {statusCode:200,body};
+    },
+    async setApprovalWorkflowActive({ctx,commandId,idempotencyKey,requestHash,workflowId,expectedVersion,active,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id; const replay=getIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,meta); if(replay)return replay;
+      const old=approvalWorkflows.get(workflowId); if(!old||old["accounting_entity_id"]!==aeId)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+      if(old["version"]!==expectedVersion)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},Number(old["version"]));
+      if(active&&(old["steps"] as unknown[]).length===0)throw new MizanApiError("CONFLICT","A workflow requires at least one stage.");
+      const data={...old,is_active:active,version:expectedVersion+1,updated_at_utc:nowUtcIso}; approvalWorkflows.set(workflowId,data);
+      const body={ok:true,command_id:commandId,data:{id:workflowId,is_active:active,version:expectedVersion+1},meta};
+      saveIdem(aeId,idempotencyKey,ctx.actor.user_id,requestHash,200,body); return {statusCode:200,body};
+    },
+
       statusCode: existing.status,
       body: { ...existing.body, meta },
     };
