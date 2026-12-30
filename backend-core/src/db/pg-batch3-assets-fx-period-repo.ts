@@ -22,6 +22,7 @@ import {
 import { formatDocumentNumber } from "./persistence-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+import { assertM50DirectPathAllowedInTx } from "./pg-m50-approval-guard.js";
 
 export function createPgBatch3AssetsFxPeriodRepo(
   runner: PgSessionRunner
@@ -617,6 +618,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, expenseId]
           );
           const exp = eRes.rows[0];
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"expense_claim",documentId:expenseId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:(BigInt(String(exp["amount_minor"]??"0"))+BigInt(String(exp["tax_minor"]??"0"))).toString(),currencyCode:String(exp["currency_code"]),exchangeRate:exp["exchange_rate"]?String(exp["exchange_rate"]):null});
           if (!exp) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Expense claim not found.");
           if (expectedVersion !== undefined && Number(exp["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Expense claim version conflict.");
@@ -2099,6 +2101,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, runId]
           );
           const run = rRes.rows[0];
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"depreciation_run",documentId:runId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!run) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Depreciation run not found.");
           if (expectedVersion !== undefined && Number(run["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "Depreciation run version conflict.");
@@ -2535,6 +2538,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, proposalId]
           );
           const prop = pRes.rows[0];
+          await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"exchange_rate_proposal",documentId:proposalId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!prop) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Exchange rate proposal not found.");
           if (prop["status"] !== "pending") {
             throw new MizanApiError("CONFLICT", `Proposal is already '${String(prop["status"])}'.`);
@@ -2887,6 +2891,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             [aeId, batchId]
           );
           const batch = bRes.rows[0];
+          if (payload.action === "approve" || payload.action === "post") await assertM50DirectPathAllowedInTx(tx,{aeId,documentType:"fx_revaluation",documentId:batchId,actorUserId:ctx.actor.user_id,marker:(ctx as typeof ctx & { readonly m50Finalization?: import("./pg-m50-approval-guard.js").M50FinalizationMarker }).m50Finalization,amountMinor:null,currencyCode:null});
           if (!batch) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "FX revaluation batch not found.");
           if (expectedVersion !== undefined && Number(batch["version"]) !== expectedVersion) {
             throw new MizanApiError("STALE_VERSION", "FX revaluation batch version conflict.");

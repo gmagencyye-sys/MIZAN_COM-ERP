@@ -25,6 +25,7 @@ import type { z } from "zod";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
+import type { M50FinalizationMarker } from "./pg-m50-approval-guard.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 import {
   assertIdempotencyActorMatches,
@@ -564,7 +565,15 @@ export function createPgV1ClosurePersistencePort(
   }
 
 
-    async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
+  async function loadApprovalWorkflowInTx(tx: SqlExecutor, aeId: string, workflowId: string): Promise<ApprovalWorkflowOutput> {
+    const w=(await tx.query<Record<string,unknown>>(`SELECT id,accounting_entity_id,workflow_code,document_kind,min_amount_minor::text,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId])).rows[0];
+    if(!w)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+    const steps=(await tx.query<Record<string,unknown>>(`SELECT id,step_order,required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
+    return {id:String(w["id"]),accounting_entity_id:String(w["accounting_entity_id"]),workflow_code:String(w["workflow_code"]),document_type:String(w["document_kind"]) as ApprovalWorkflowOutput["document_type"],min_amount_minor:String(w["min_amount_minor"]),is_active:Boolean(w["is_active"]),version:Number(w["version"]),steps:steps.map(s=>({id:String(s["id"]),step_order:Number(s["step_order"]),required_role_code:String(s["required_role_code"]) as "owner"|"admin"}))};
+  }
+
+  return {
+async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
       const aeId=ctx.entity.accounting_entity_id;
       await withTenantAppTransaction(runner,aeId,async(tx)=>{
         const entityTable=mapApprovalDocumentTypeToTable(documentType);
@@ -666,15 +675,6 @@ export function createPgV1ClosurePersistencePort(
       });}catch(err){mapClosurePgError(err);}
     },
 
-
-  async function loadApprovalWorkflowInTx(tx: SqlExecutor, aeId: string, workflowId: string): Promise<ApprovalWorkflowOutput> {
-    const w=(await tx.query<Record<string,unknown>>(`SELECT id,accounting_entity_id,workflow_code,document_kind,min_amount_minor::text,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId])).rows[0];
-    if(!w)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
-    const steps=(await tx.query<Record<string,unknown>>(`SELECT id,step_order,required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
-    return {id:String(w["id"]),accounting_entity_id:String(w["accounting_entity_id"]),workflow_code:String(w["workflow_code"]),document_type:String(w["document_kind"]) as ApprovalWorkflowOutput["document_type"],min_amount_minor:String(w["min_amount_minor"]),is_active:Boolean(w["is_active"]),version:Number(w["version"]),steps:steps.map(s=>({id:String(s["id"]),step_order:Number(s["step_order"]),required_role_code:String(s["required_role_code"]) as "owner"|"admin"}))};
-  }
-
-  return {
     async listJournalEntries({ ctx, fromDate, toDate, fiscalPeriodId, documentNumber, search, status, limit, offset }) {
       const aeId = ctx.entity.accounting_entity_id;
       const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
@@ -3144,6 +3144,9 @@ export function createPgV1ClosurePersistencePort(
         });
 
         if (pre.replay) return pre.replay;
+        const finalizationCtx = pre.workflowId && pre.chainId && !pre.isWorkflowIntermediate
+          ? { ...ctx, m50Finalization: { workflowId: pre.workflowId, chainId: pre.chainId, stepOrder: pre.stepOrder, totalSteps: pre.totalSteps, documentType: pre.docType, documentId: pre.docId } satisfies M50FinalizationMarker }
+          : ctx;
 
         // Step 2: Execute authoritative native domain service ONLY when not recovering a previously committed Step 2
         if (!pre.recoverOnly && !pre.isWorkflowIntermediate) {
@@ -3154,7 +3157,7 @@ export function createPgV1ClosurePersistencePort(
             switch (pre.docType) {
               case "supplier_invoice":
                 await deps.p2p.approveSupplierInvoice({
-                  ctx,
+                  ctx: finalizationCtx,
                   invoiceId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3167,7 +3170,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "supplier_payment":
                 await deps.p2p.approveSupplierPayment({
-                  ctx,
+                  ctx: finalizationCtx,
                   paymentId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3180,7 +3183,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "stock_transfer":
                 await deps.p2p.approveStockTransfer({
-                  ctx,
+                  ctx: finalizationCtx,
                   transferId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3193,7 +3196,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "expense_claim":
                 await deps.batch3.transitionExpenseClaim({
-                  ctx,
+                  ctx: finalizationCtx,
                   expenseId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3206,7 +3209,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "depreciation_run":
                 await deps.batch3.transitionDepreciationRun({
-                  ctx,
+                  ctx: finalizationCtx,
                   runId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3219,7 +3222,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "fx_revaluation":
                 await deps.batch3.transitionFxRevaluationBatch({
-                  ctx,
+                  ctx: finalizationCtx,
                   batchId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3232,7 +3235,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "remittance_change_request":
                 await deps.p2p.reviewRemittanceChange({
-                  ctx,
+                  ctx: finalizationCtx,
                   requestId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3244,7 +3247,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "exchange_rate_proposal":
                 await deps.batch3.reviewExchangeRateProposal({
-                  ctx,
+                  ctx: finalizationCtx,
                   proposalId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3259,7 +3262,7 @@ export function createPgV1ClosurePersistencePort(
             // Rejections delegated strictly to native domain services (pre-check already blocked unsupported types with 409)
             if (pre.docType === "expense_claim") {
               await deps.batch3.transitionExpenseClaim({
-                ctx,
+                ctx: finalizationCtx,
                 expenseId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
@@ -3271,7 +3274,7 @@ export function createPgV1ClosurePersistencePort(
               });
             } else if (pre.docType === "remittance_change_request") {
               await deps.p2p.reviewRemittanceChange({
-                ctx,
+                ctx: finalizationCtx,
                 requestId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
@@ -3282,7 +3285,7 @@ export function createPgV1ClosurePersistencePort(
               });
             } else if (pre.docType === "exchange_rate_proposal") {
               await deps.batch3.reviewExchangeRateProposal({
-                ctx,
+                ctx: finalizationCtx,
                 proposalId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,

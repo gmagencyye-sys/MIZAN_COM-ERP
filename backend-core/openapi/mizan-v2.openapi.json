@@ -30275,7 +30275,7 @@
             "description": "Workflow updated and version incremented"
           },
           "409": {
-            "description": "Stale version or immutable workflow"
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
           }
         }
       }
@@ -30350,7 +30350,7 @@
             "description": "Workflow activated"
           },
           "409": {
-            "description": "Stale version, duplicate threshold or insufficient approvers"
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
           }
         }
       }
@@ -30425,7 +30425,7 @@
             "description": "Workflow deactivated"
           },
           "409": {
-            "description": "Stale version"
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
           }
         }
       }

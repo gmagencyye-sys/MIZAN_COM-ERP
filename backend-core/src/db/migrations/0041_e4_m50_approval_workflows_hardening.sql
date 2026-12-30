@@ -142,3 +142,34 @@ BEFORE UPDATE OR DELETE ON public.approval_instances
 FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_resolved_approval_instance();
 
 REVOKE DELETE ON public.approval_workflows, public.approval_steps FROM mizan_app;
+
+-- P0-1 defense in depth: pending M50 chains cannot transition domain documents directly.
+CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_chain_id uuid; v_marker text; v_target_status text;
+BEGIN
+  v_target_status := COALESCE(to_jsonb(NEW)->>'workflow_status',to_jsonb(NEW)->>'status');
+  IF v_target_status NOT IN ('approved','posted','dispatched','rejected','voided','cancelled') THEN RETURN NEW; END IF;
+  SELECT ai.chain_id INTO v_chain_id FROM public.approval_instances ai
+   WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
+     AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL AND ai.status='pending' LIMIT 1;
+  IF v_chain_id IS NULL THEN RETURN NEW; END IF;
+  v_marker:=current_setting('mizan.m50_finalization_chain_id',true);
+  IF v_marker IS NULL OR v_marker<>v_chain_id::text OR NOT EXISTS(
+    SELECT 1 FROM public.approval_instances cur
+     WHERE cur.accounting_entity_id=NEW.accounting_entity_id AND cur.entity_table=TG_TABLE_NAME
+       AND cur.entity_id=NEW.id AND cur.chain_id=v_chain_id AND cur.status='pending'
+       AND cur.step_order=cur.total_steps
+       AND NOT EXISTS(SELECT 1 FROM public.approval_instances prior WHERE prior.accounting_entity_id=cur.accounting_entity_id
+         AND prior.chain_id=cur.chain_id AND prior.step_order<cur.step_order AND prior.status<>'approved')
+  ) THEN RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_m50_guard_supplier_invoice_finalization BEFORE UPDATE ON public.supplier_invoices FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_payment_finalization BEFORE UPDATE ON public.payments FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_stock_transfer_finalization BEFORE UPDATE ON public.stock_transfers FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_expense_finalization BEFORE UPDATE ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_depreciation_finalization BEFORE UPDATE ON public.depreciation_runs FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_fx_revaluation_finalization BEFORE UPDATE ON public.fx_revaluation_batches FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_remittance_finalization BEFORE UPDATE ON public.supplier_remittance_change_requests FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+CREATE TRIGGER trg_m50_guard_exchange_rate_proposal_finalization BEFORE UPDATE ON public.exchange_rate_proposals FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
