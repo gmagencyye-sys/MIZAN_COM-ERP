@@ -118,6 +118,18 @@ BEGIN
     RAISE EXCEPTION 'M50 workflow steps are immutable after activation or first use'
       USING ERRCODE = '55000';
   END IF;
+  -- Same authority as workflow definitions: signed principal with an active owner/admin membership.
+  IF EXISTS (
+    SELECT 1 FROM unnest(CASE TG_OP
+        WHEN 'INSERT' THEN ARRAY[NEW.accounting_entity_id]
+        WHEN 'DELETE' THEN ARRAY[OLD.accounting_entity_id]
+        ELSE ARRAY[OLD.accounting_entity_id, NEW.accounting_entity_id] END) AS t(ae_id)
+    WHERE NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships m
+      WHERE m.accounting_entity_id = t.ae_id AND m.principal_id = public.fn_current_principal_id()
+        AND m.status = 'active' AND m.role_code IN ('owner','admin'))
+  ) THEN
+    RAISE EXCEPTION 'M50 workflow step changes require an authenticated owner or admin' USING ERRCODE = '42501';
+  END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END
@@ -388,6 +400,7 @@ CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean; v_entered text[];
   v_forward constant text[] := ARRAY['approved','posted','dispatched','reserved','in_transit','partially_received','received','closed'];
+  v_amount bigint; v_currency text; v_base text; v_enabled boolean;
 BEGIN
   -- No GUC is trusted here: authorization comes only from persisted approval_instances rows.
   v_new := to_jsonb(NEW);
@@ -433,6 +446,35 @@ BEGIN
                 min(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint
             AND max(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint))) THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
+  END IF;
+  -- No chain was ever submitted: the first forward transition still requires one when an active
+  -- workflow matches. Mirrors assertM50DirectPathAllowedInTx, including the feature flag.
+  IF v_entered && v_forward AND NOT COALESCE(v_old_status = ANY(v_forward), false)
+     AND NOT EXISTS (SELECT 1 FROM public.approval_instances ai
+       WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
+         AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL) THEN
+    SELECT e.base_currency_code, COALESCE((e.feature_flags->>'approval_workflows_enabled')::boolean, true)
+      INTO v_base, v_enabled FROM public.accounting_entities e WHERE e.id=NEW.accounting_entity_id;
+    v_amount := CASE TG_TABLE_NAME
+      WHEN 'supplier_invoices' THEN (v_new->>'grand_total_minor')::bigint
+      WHEN 'payments' THEN (v_new->>'amount_minor')::bigint
+      WHEN 'expenses' THEN COALESCE((v_new->>'amount_minor')::bigint,0) + COALESCE((v_new->>'tax_minor')::bigint,0)
+    END;
+    v_currency := v_new->>'currency_code';
+    IF v_amount IS NOT NULL AND v_currency IS NOT NULL AND v_base IS NOT NULL AND v_currency <> v_base THEN
+      v_amount := round(v_amount::numeric * (v_new->>'exchange_rate')::numeric)::bigint;
+    END IF;
+    IF COALESCE(v_enabled, true) AND EXISTS (SELECT 1 FROM public.approval_workflows w
+         WHERE w.accounting_entity_id=NEW.accounting_entity_id AND w.is_active
+           AND w.min_amount_minor <= COALESCE(v_amount, 0)
+           AND w.document_kind = CASE TG_TABLE_NAME
+             WHEN 'supplier_invoices' THEN 'supplier_invoice' WHEN 'payments' THEN 'supplier_payment'
+             WHEN 'stock_transfers' THEN 'stock_transfer' WHEN 'expenses' THEN 'expense_claim'
+             WHEN 'depreciation_runs' THEN 'depreciation_run' WHEN 'fx_revaluation_batches' THEN 'fx_revaluation'
+             WHEN 'supplier_remittance_change_requests' THEN 'remittance_change_request'
+             WHEN 'exchange_rate_proposals' THEN 'exchange_rate_proposal' END) THEN
+      RAISE EXCEPTION 'M50 an active workflow matches this document; a completed approval chain is required' USING ERRCODE='23514';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;

@@ -1840,4 +1840,64 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       await t.db.close();
     }
   });
+
+  const approveExpense = (t: Awaited<ReturnType<typeof setupM50Expense>>, id: string, key: string) =>
+    t.api("POST", `${t.base}/expenses/${id}/transition`, t.env.aeA, "tok-m45-checker-a",
+      { command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: { action: "approve" } }, key);
+  const setFlag = (t: Awaited<ReturnType<typeof setupM50Expense>>, on: boolean) => t.db.adminExec.query(
+    `UPDATE public.accounting_entities SET feature_flags=COALESCE(feature_flags,'{}'::jsonb)||jsonb_build_object('approval_workflows_enabled',$2::boolean) WHERE id=$1`, [t.env.aeA, on]);
+
+  it("25) P1-1: the database refuses finalization when a workflow matches but nothing was submitted", async () => {
+    const t = await setupM50Expense("m50nochain", 1);
+    try {
+      const direct = () => asPrincipal(t, t.env.ownerA, (tx) => tx.query(`UPDATE public.expenses SET status='approved' WHERE id=$1`, [t.docId]));
+      await assert.rejects(direct(), /active workflow matches/i);
+      await setFlag(t, false);
+      await direct();
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("26) P1-2: flag off restores the M45 path for new requests but keeps in-flight chains", async () => {
+    const t = await setupM50Expense("m50flag", 2);
+    try {
+      await t.submit("tok-m45-owner-a");
+      const fresh = await seedPendingDoc(t.db.adminExec, t.env, "expense_claim", "M50FLAG-NEW");
+      await setFlag(t, false);
+      const inflight = await approveExpense(t, t.docId, "m50flag-inflight");
+      assert.equal(inflight.status, 409, JSON.stringify(inflight.json));
+      assert.match(JSON.stringify(inflight.json), /M50_DIRECT_PATH_BLOCKED/);
+      const legacy = await approveExpense(t, fresh, "m50flag-new");
+      assert.equal(legacy.status, 200, JSON.stringify(legacy.json));
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("27) P1-3: direct step DML requires an owner or admin and is audited", async () => {
+    const t = await setupM50Expense("m50steprbac", 1);
+    try {
+      const ae = t.env.aeA;
+      const wfId = randomUUID();
+      const stepId = randomUUID();
+      await asPrincipal(t, t.env.ownerA, (tx) => tx.query(
+        `INSERT INTO public.approval_workflows(id,accounting_entity_id,workflow_code,document_kind,min_amount_minor,is_active,created_by_user_id)
+         VALUES($1,$2,'M50-RAW-STEPS','expense_claim',5,false,$3)`, [wfId, ae, t.env.ownerA]));
+      const insert = (who: string) => asPrincipal(t, who, (tx) => tx.query(
+        `INSERT INTO public.approval_steps(id,accounting_entity_id,workflow_id,step_order,required_role_code) VALUES($1,$2,$3,1,'admin')`, [stepId, ae, wfId]));
+      await assert.rejects(insert(t.env.viewerA), /owner or admin/i);
+      await insert(t.env.ownerA);
+      await assert.rejects(asPrincipal(t, t.env.viewerA, (tx) => tx.query(
+        `UPDATE public.approval_steps SET required_role_code='owner' WHERE id=$1`, [stepId])), /owner or admin/i);
+      await assert.rejects(asPrincipal(t, t.env.viewerA, (tx) => tx.query(`DELETE FROM public.approval_steps WHERE id=$1`, [stepId])), /owner or admin/i);
+      await asPrincipal(t, t.env.checkerA, (tx) => tx.query(`UPDATE public.approval_steps SET required_role_code='owner' WHERE id=$1`, [stepId]));
+      await asPrincipal(t, t.env.ownerA, (tx) => tx.query(`DELETE FROM public.approval_steps WHERE id=$1`, [stepId]));
+      const audit = await t.db.adminExec.query<{ action: string }>(
+        `SELECT action FROM public.audit_logs WHERE entity_id=$1::uuid ORDER BY action`, [stepId]);
+      assert.deepEqual(audit.rows.map((r) => r.action), ["approval_workflow.step_delete", "approval_workflow.step_insert", "approval_workflow.step_update"]);
+    } finally {
+      await t.db.close();
+    }
+  });
 });

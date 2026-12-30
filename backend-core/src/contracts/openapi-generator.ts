@@ -57,6 +57,28 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED.",
   };
 
+  // M50 workflow response envelopes (mirror ApprovalWorkflowOutput).
+  const approvalWorkflowSchema = {
+    type: "object", additionalProperties: false,
+    required: ["id","accounting_entity_id","workflow_code","document_type","min_amount_minor","is_active","version","steps"],
+    properties: {
+      id: { type: "string", format: "uuid" }, accounting_entity_id: { type: "string", format: "uuid" },
+      workflow_code: { type: "string" },
+      document_type: { type: "string", enum: ["supplier_invoice","supplier_payment","stock_transfer","expense_claim","depreciation_run","fx_revaluation","remittance_change_request","exchange_rate_proposal"] },
+      min_amount_minor: { type: "string", pattern: "^(0|[1-9][0-9]*)$" }, is_active: { type: "boolean" }, version: { type: "integer", minimum: 1 },
+      steps: { type: "array", items: { type: "object", additionalProperties: false, required: ["id","step_order","required_role_code"], properties: {
+        id: { type: "string", format: "uuid" }, step_order: { type: "integer", minimum: 1 }, required_role_code: { type: "string", enum: ["owner","admin"] } } } },
+    },
+  };
+  const approvalWorkflowContent = (timestampKey: "created_at_utc" | "updated_at_utc") => ({ "application/json": { schema: {
+    type: "object", required: ["ok","command_id","request_hash_version","data","meta",timestampKey],
+    properties: { ok: { type: "boolean" }, command_id: { type: "string", format: "uuid" }, request_hash_version: { type: "string" },
+      data: approvalWorkflowSchema, meta: { type: "object" }, [timestampKey]: { type: "string", format: "date-time" } } } } });
+  const approvalWorkflowListContent = { "application/json": { schema: {
+    type: "object", required: ["ok","data","meta"], properties: { ok: { type: "boolean" }, meta: { type: "object" },
+      data: { type: "object", required: ["accounting_entity_id","items"], properties: {
+        accounting_entity_id: { type: "string", format: "uuid" }, items: { type: "array", items: approvalWorkflowSchema } } } } } } };
+
   const aeIdParam = {
     name: "ae_id",
     in: "path",
@@ -2429,27 +2451,27 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       },
 
       "/entities/{ae_id}/approval-workflows": {
-        get: { operationId: "listApprovalWorkflows", summary: "List M50 multi-stage approval workflow definitions", parameters: [aeIdParam], responses: { "200": { description: "Workflow definitions including version and ordered stages", content: { "application/json": { schema: { type: "object", required: ["ok","data"], properties: { ok: {type:"boolean"}, data: { type: "object", required: ["accounting_entity_id","items"], properties: { accounting_entity_id: {type:"string",format:"uuid"}, items: {type:"array",items:{type:"object"}} } } } } } } }, ...standardErrorResponses } },
+        get: { operationId: "listApprovalWorkflows", summary: "List M50 multi-stage approval workflow definitions", parameters: [aeIdParam], responses: { "200": { description: "Workflow definitions including version and ordered stages", content: approvalWorkflowListContent }, ...standardErrorResponses } },
         post: {
           operationId: "createApprovalWorkflow", summary: "Create an inactive M50 multi-stage approval workflow",
           parameters: [aeIdParam,idempotencyHeaderParam,requestHashHeaderParam],
-          requestBody: { required: true, content: { "application/json": { schema: { type: "object", additionalProperties: false, required: ["workflow_code","document_type","min_amount_minor","steps"], properties: { workflow_code: {type:"string",minLength:2,maxLength:64}, document_type: {type:"string",enum:["supplier_invoice","supplier_payment","stock_transfer","expense_claim","depreciation_run","fx_revaluation","remittance_change_request","exchange_rate_proposal"]}, min_amount_minor: {type:"string",pattern:"^(0|[1-9][0-9]*)$"}, steps: {type:"array",minItems:1,items:{type:"object",additionalProperties:false,required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}} } } } } },
-          responses: { "201": {description:"Workflow created inactive"}, ...standardErrorResponses }
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", additionalProperties: false, required: ["workflow_code","document_type","min_amount_minor","steps"], properties: { workflow_code: {type:"string",minLength:2,maxLength:64}, document_type: {type:"string",enum:["supplier_invoice","supplier_payment","stock_transfer","expense_claim","depreciation_run","fx_revaluation","remittance_change_request","exchange_rate_proposal"]}, min_amount_minor: {type:"string",pattern:"^(0|[1-9][0-9]*)$"}, steps: {type:"array",minItems:1,maxItems:20,items:{type:"object",additionalProperties:false,required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}} } } } } },
+          responses: { "201": {description:"Workflow created inactive",content:approvalWorkflowContent("created_at_utc")}, ...standardErrorResponses }
         }
       },
       "/entities/{ae_id}/approval-workflows/{workflow_id}": {
         patch: {
           operationId: "updateApprovalWorkflow", summary: "Update an inactive and unused workflow with optimistic version check",
           parameters: [aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],
-          requestBody: {required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version","workflow_code","document_type","min_amount_minor","steps"],properties:{expected_version:{type:"integer",minimum:1},workflow_code:{type:"string",minLength:2,maxLength:64},document_type:{type:"string"},min_amount_minor:{type:"string",pattern:"^(0|[1-9][0-9]*)$"},steps:{type:"array",minItems:1,items:{type:"object",required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}}}}}}},
-          responses: {"200":{description:"Workflow updated and version incremented"},...standardErrorResponses}
+          requestBody: {required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version","workflow_code","document_type","min_amount_minor","steps"],properties:{expected_version:{type:"integer",minimum:1},workflow_code:{type:"string",minLength:2,maxLength:64},document_type:{type:"string",enum:["supplier_invoice","supplier_payment","stock_transfer","expense_claim","depreciation_run","fx_revaluation","remittance_change_request","exchange_rate_proposal"]},min_amount_minor:{type:"string",pattern:"^(0|[1-9][0-9]*)$"},steps:{type:"array",minItems:1,maxItems:20,items:{type:"object",additionalProperties:false,required:["required_role_code"],properties:{required_role_code:{type:"string",enum:["owner","admin"]}}}}}}}}},
+          responses: {"200":{description:"Workflow updated and version incremented",content:approvalWorkflowContent("updated_at_utc")},...standardErrorResponses}
         }
       },
       "/entities/{ae_id}/approval-workflows/{workflow_id}/activate": {
-        post: {operationId:"activateApprovalWorkflow",summary:"Activate workflow after eligible approver capacity check",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow activated"},...standardErrorResponses}}
+        post: {operationId:"activateApprovalWorkflow",summary:"Activate workflow after eligible approver capacity check",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow activated",content:approvalWorkflowContent("updated_at_utc")},...standardErrorResponses}}
       },
       "/entities/{ae_id}/approval-workflows/{workflow_id}/deactivate": {
-        post: {operationId:"deactivateApprovalWorkflow",summary:"Deactivate workflow for new submissions only; in-flight chains remain pinned",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow deactivated"},...standardErrorResponses}}
+        post: {operationId:"deactivateApprovalWorkflow",summary:"Deactivate workflow for new submissions only; in-flight chains remain pinned",parameters:[aeIdParam,uuidPathParam("workflow_id"),idempotencyHeaderParam,requestHashHeaderParam],requestBody:{required:true,content:{"application/json":{schema:{type:"object",additionalProperties:false,required:["expected_version"],properties:{expected_version:{type:"integer",minimum:1}}}}}},responses:{"200":{description:"Workflow deactivated",content:approvalWorkflowContent("updated_at_utc")},...standardErrorResponses}}
       },
       "/entities/{ae_id}/approvals": {
         get: {
