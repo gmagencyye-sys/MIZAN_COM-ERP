@@ -1281,63 +1281,68 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         requestId: randomUUID(),
         removeFile: async () => {},
         afterTx1b: async () => {
-          const appClient = new Client({ connectionString: connStr });
-          await appClient.connect();
-          try {
-            // 1) purge_stage = 'deleting' -> 'requested' rejected by fn_m49_guard_attachment
-            await appClient.query("BEGIN");
-            await appClient.query("SET LOCAL ROLE mizan_app");
-            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-            await assert.rejects(
-              appClient.query(
+          // 0) Prove mizan_app with signed tenant context sees the row in purge_pending + deleting + active lease
+          await withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+            await tx.query("SET LOCAL ROLE mizan_app");
+            const vis = await tx.query<{ status: string; purge_stage: string | null; lease_active: boolean }>(
+              `SELECT status, purge_stage, (purge_lease_expires_at_utc > now()) AS lease_active
+                 FROM public.document_attachments
+                WHERE accounting_entity_id = $1 AND id = $2`,
+              [w.aeA, guardAttId]
+            );
+            assert.equal(vis.rows.length, 1);
+            assert.equal(vis.rows[0]!.status, "purge_pending");
+            assert.equal(vis.rows[0]!.purge_stage, "deleting");
+            assert.equal(vis.rows[0]!.lease_active, true);
+          });
+
+          // 1) purge_stage = 'deleting' -> 'requested' rejected by fn_m49_guard_attachment
+          await assert.rejects(
+            () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+              await tx.query("SET LOCAL ROLE mizan_app");
+              await tx.query(
                 `UPDATE public.document_attachments SET purge_stage = 'requested' WHERE accounting_entity_id=$1 AND id=$2`,
                 [w.aeA, guardAttId]
-              ),
-              /ATTACHMENT_INVALID_TRANSITION/
-            );
-            await appClient.query("ROLLBACK");
+              );
+            }),
+            /ATTACHMENT_INVALID_TRANSITION/
+          );
 
-            // 2) status = 'archived', purge_stage = NULL from 'deleting' rejected
-            await appClient.query("BEGIN");
-            await appClient.query("SET LOCAL ROLE mizan_app");
-            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-            await assert.rejects(
-              appClient.query(
+          // 2) status = 'archived', purge_stage = NULL from 'deleting' rejected
+          await assert.rejects(
+            () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+              await tx.query("SET LOCAL ROLE mizan_app");
+              await tx.query(
                 `UPDATE public.document_attachments SET status = 'archived', purge_stage = NULL WHERE accounting_entity_id=$1 AND id=$2`,
                 [w.aeA, guardAttId]
-              ),
-              /ATTACHMENT_INVALID_TRANSITION/
-            );
-            await appClient.query("ROLLBACK");
+              );
+            }),
+            /ATTACHMENT_INVALID_TRANSITION/
+          );
 
-            // 3) purge_token mutation during active lease rejected
-            await appClient.query("BEGIN");
-            await appClient.query("SET LOCAL ROLE mizan_app");
-            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-            await assert.rejects(
-              appClient.query(
-                `UPDATE public.document_attachments SET purge_token = gen_random_uuid() WHERE accounting_entity_id=$1 AND id=$2`,
-                [w.aeA, guardAttId]
-              ),
-              /ATTACHMENT_PURGE_IN_PROGRESS/
-            );
-            await appClient.query("ROLLBACK");
+          // 3) purge_token mutation during active lease rejected
+          await assert.rejects(
+            () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+              await tx.query("SET LOCAL ROLE mizan_app");
+              await tx.query(
+                `UPDATE public.document_attachments SET purge_token = $3::uuid WHERE accounting_entity_id=$1 AND id=$2`,
+                [w.aeA, guardAttId, randomUUID()]
+              );
+            }),
+            /ATTACHMENT_PURGE_IN_PROGRESS/
+          );
 
-            // 4) Non-lifecycle column UPDATE (size_bytes / quota_reclaimed_at_utc) rejected with 42501 permission denied
-            await appClient.query("BEGIN");
-            await appClient.query("SET LOCAL ROLE mizan_app");
-            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-            await assert.rejects(
-              appClient.query(
+          // 4) Non-lifecycle column UPDATE (size_bytes) rejected with 42501 permission denied
+          await assert.rejects(
+            () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+              await tx.query("SET LOCAL ROLE mizan_app");
+              await tx.query(
                 `UPDATE public.document_attachments SET size_bytes = 1 WHERE accounting_entity_id=$1 AND id=$2`,
                 [w.aeA, guardAttId]
-              ),
-              (err: unknown) => (err as { code?: string })?.code === "42501"
-            );
-            await appClient.query("ROLLBACK");
-          } finally {
-            await appClient.end().catch(() => {});
-          }
+              );
+            }),
+            (err: unknown) => (err as { code?: string })?.code === "42501"
+          );
         },
       });
 
