@@ -1241,7 +1241,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(guardUp.status, 409);
 
       const openProjRes = await command(app, "POST", `/api/v1/entities/${w.aeA}/projects`, w.aeA, "owner-token", {
-        code: "PRJ-GUARD-1", name: "Guard Project", site_id: mainId,
+        project_code: "PRJ-GUARD-1", name: "Guard Project", currency_code: "SAR",
       });
       assert.equal(openProjRes.status, 201);
       const openProjId = String((openProjRes.json.data!["project"] as { id: string }).id);
@@ -1255,13 +1255,30 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((await command(app, "POST", `${base}/${guardAttId}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
 
       // Move to purge_pending + deleting with an active lease via afterTx1b hook
-      await repo.purgeAttachment({
-        ctx: { ...ownerCtx },
+      await m49Port.purgeAttachment({
+        ctx: {
+          firebaseUid: "fb-owner",
+          actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+          workspaceId: w.wsA,
+          entity: {
+            accounting_entity_id: w.aeA,
+            accounting_entity_name: "Entity",
+            legal_entity_id: null,
+            legal_entity_name: null,
+            legal_registration_no: null,
+            tax_registration_no: null,
+            site_id: null,
+            site_code: null,
+            site_name: null,
+            entity_timezone: "UTC",
+          },
+        },
         attachmentId: guardAttId,
         expectedVersion: 2,
         immediate: true,
         idempotencyKey: "m49-guard-purge-1",
         requestHash: "guard-hash-1",
+        requestId: randomUUID(),
         removeFile: async () => {},
         afterTx1b: async () => {
           const appClient = new Client({ connectionString: connStr });
