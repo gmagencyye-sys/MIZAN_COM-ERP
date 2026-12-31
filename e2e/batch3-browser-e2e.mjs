@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0040 + 152 FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0041 + 152 FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -281,9 +281,10 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 40, "Expected all 40 forward-only migrations (0001..0040)");
+    assert.equal(appliedMigrations.length, 41, "Expected all 41 forward-only migrations (0001..0041)");
     assert.equal(appliedMigrations[38]?.filename, "0039_e4_m44_m46_bookings_crm_hardening.sql");
     assert.equal(appliedMigrations[39]?.filename, "0040_e4_m47_m49_sites_attachments_hardening.sql");
+    assert.equal(appliedMigrations[40]?.filename, "0041_e4_m50_approval_workflows_hardening.sql");
     assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
     assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
@@ -2969,7 +2970,7 @@ async function main() {
     //   1) Accountant (lacks approval.approve) -> 403 FORBIDDEN (RBAC guard)
     //   2) Admin Maker (has approval.approve) submits approval_instances & attempts self-approve -> 409 SELF_APPROVAL_FORBIDDEN
     //   3) Checker (distinct Owner) approves via real Browser UI -> Reload Persistence -> PG verification
-    const rawSignedPost = async (idToken, subPath, payload) => {
+    const rawSignedPost = async (idToken, subPath, payload, wireBody = payload) => {
       const fullPath = `/api/v1/entities/${aeId}${subPath}`;
       const { requestHash } = hashMod.computeCanonicalRequestHash({
         method: "POST",
@@ -2985,7 +2986,7 @@ async function main() {
           "Idempotency-Key": `b3-e2e-m45-${randomUUID()}`,
           "X-Request-Hash": requestHash,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wireBody),
       });
       const json = await res.json().catch(() => ({}));
       return { status: res.status, json };
@@ -3047,6 +3048,7 @@ async function main() {
       checkerPage.click('[data-testid="governance-tab-approvals"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="approvals-inbox-view"]');
+    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes("صندوق الاعتمادات الموحّد"));
     await checkerPage.waitForSelector(`[data-testid="approval-open-${m45ApprovalId}"]`);
     await checkerPage.click(`[data-testid="approval-open-${m45ApprovalId}"]`);
     await checkerPage.waitForSelector('[data-testid="approval-detail-card"]');
@@ -3065,10 +3067,204 @@ async function main() {
       checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/approvals`) && r.url().includes("status=approved") && r.status() === 200),
       checkerPage.click('[data-testid="approvals-filter-approved"]'),
     ]);
+
     await checkerPage.waitForFunction(
       (docNum) => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes(docNum),
       mayFxPropDoc
     );
+
+    // M50 — Multi-stage approval workflow management and real two-stage browser lifecycle.
+    const m50WorkflowCode = `M50-E2E-${suffix}`;
+    await syncPageToTab(checkerPage, "nav-governance");
+    await checkerPage.waitForSelector('[data-testid="governance-tab-workflows"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/approval-workflows") && r.status() === 200),
+      checkerPage.click('[data-testid="governance-tab-workflows"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="approval-workflows-view"]');
+    assert.ok((await checkerPage.textContent('[data-testid="approval-workflows-view"]'))?.includes("إدارة سلاسل الاعتماد متعددة المراحل"));
+    await checkerPage.getByTestId("locale-toggle-btn").click();
+    await checkerPage.waitForFunction(() => (document.querySelector('[data-testid="approval-workflows-view"]')?.textContent ?? "").includes("Multi-stage approval workflows"));
+    await checkerPage.getByTestId("approval-workflow-code").fill(m50WorkflowCode);
+    await checkerPage.locator('[data-testid="approval-workflows-view"] select').nth(0).selectOption("exchange_rate_proposal");
+    await checkerPage.locator('[data-testid="approval-workflows-view"] input').nth(1).fill("0");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/approval-workflows") && r.status() === 201),
+      checkerPage.getByTestId("approval-workflow-save").click(),
+    ]);
+    const m50WorkflowRow = checkerPage.locator('[data-testid^="approval-workflow-row-"]').filter({ hasText: m50WorkflowCode });
+    await m50WorkflowRow.waitFor();
+    await checkerPage.once("dialog", (dialog) => dialog.accept());
+    const [m50ActivateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/activate")),
+      m50WorkflowRow.getByTestId("approval-workflow-activate").click(),
+    ]);
+    assert.equal(m50ActivateResponse.status(), 200, `M50 activate failed: ${await m50ActivateResponse.text()}`);
+    await checkerPage.waitForFunction((code) => {
+      const row = [...document.querySelectorAll('[data-testid^="approval-workflow-row-"]')].find((el) => el.textContent?.includes(code));
+      return Boolean(row?.textContent?.includes("Active"));
+    }, m50WorkflowCode);
+
+    // Seed a fresh pending proposal authored by the accountant; Admin Maker submits the approval chain.
+    const m50ProposalId = randomUUID();
+    const m50ProposalDoc = `FXP-M50-${suffix}`;
+    // The proposal's from_currency has an FK to the entity's currencies; only SAR and EUR are seeded above.
+    await adminExec.query(
+      `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+       VALUES ($1, 'USD', 'US Dollar', '$', 2, 2, false) ON CONFLICT (accounting_entity_id, code) DO NOTHING`,
+      [aeId]
+    );
+    await adminExec.query(
+      `INSERT INTO public.exchange_rate_proposals (
+         id, accounting_entity_id, document_number, from_currency, to_currency,
+         effective_date, proposed_rate, source, status, proposed_by_user_id, proposed_by_name,
+         idempotency_key, request_hash
+       ) VALUES ($1,$2,$3,'USD','SAR','2026-05-31',3.760000,'manual','pending',$4,'Tariq Batch3 Maker',$5,$6)`,
+      [m50ProposalId, aeId, m50ProposalDoc, makerId, `m50-e2e-${suffix}`, "d".repeat(64)]
+    );
+    const m50Before = await asOwner(aeId, (tx) => tx.query(
+      `SELECT
+         (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates,
+         (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
+         (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings`, [aeId]));
+    const m50Submit = await rawSignedPost(adminMakerAuth.idToken, "/approvals/submit", {
+      document_type: "exchange_rate_proposal",
+      document_id: m50ProposalId,
+      note: "M50 two-stage browser E2E",
+    });
+    assert.equal(m50Submit.status, 201, `M50 submit failed: ${JSON.stringify(m50Submit.json)}`);
+    const m50StageOneId = String(m50Submit.json?.data?.id ?? "");
+    assert.ok(m50StageOneId.length > 0);
+
+    await syncPageToTab(checkerPage, "nav-governance");
+    await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/approvals") && r.status() === 200),
+      checkerPage.click('[data-testid="governance-tab-approvals"]'),
+    ]);
+    await checkerPage.waitForSelector(`[data-testid="approval-open-${m50StageOneId}"]`);
+    await checkerPage.getByTestId(`approval-open-${m50StageOneId}`).click();
+    await checkerPage.waitForSelector('[data-testid="approval-detail-card"]');
+    assert.match(await checkerPage.textContent('[data-testid="approval-stage-progress"]') ?? "", /1\s*\/\s*2/);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/approvals/${m50StageOneId}/decide`) && r.status() === 200),
+      checkerPage.getByTestId("approval-approve-btn").click(),
+    ]);
+    const m50RowsAfterStageOne = await asOwner(aeId, (tx) =>
+      tx.query(
+        `SELECT id, status, step_order, chain_id FROM public.approval_instances
+         WHERE accounting_entity_id=$1 AND entity_id=$2::uuid ORDER BY step_order`,
+        [aeId, m50ProposalId]
+      )
+    );
+    assert.equal(m50RowsAfterStageOne.rows.length, 2, "M50 must atomically create the next pending stage");
+    assert.equal(m50RowsAfterStageOne.rows[0].status, "approved");
+    assert.equal(m50RowsAfterStageOne.rows[1].status, "pending");
+    const m50StageTwoId = String(m50RowsAfterStageOne.rows[1].id);
+    const m50ChainId = String(m50RowsAfterStageOne.rows[0].chain_id);
+    const m50InterimEffects = await asOwner(aeId, (tx) =>
+      tx.query(
+        `SELECT
+           (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id=$1) AS rates,
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id=$1) AS journals,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id=$1) AS postings`,
+        [aeId]
+      )
+    );
+    assert.equal(m50InterimEffects.rows[0].rates, m50Before.rows[0].rates, "Intermediate stage must not append an exchange-rate revision");
+    assert.equal(m50InterimEffects.rows[0].journals, m50Before.rows[0].journals);
+    assert.equal(m50InterimEffects.rows[0].postings, m50Before.rows[0].postings);
+
+    // P0-2 direct review must fail even though the workflow is still active.
+    const m50BypassPayload = { decision: "approved", review_note: "Attempt direct P0-2 bypass" };
+    const m50DirectBypass = await rawSignedPost(adminMakerAuth.idToken, `/exchange-rate-proposals/${m50ProposalId}/review`, m50BypassPayload, {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: m50BypassPayload,
+    });
+    assert.equal(m50DirectBypass.status, 409, JSON.stringify(m50DirectBypass.json));
+    assert.match(JSON.stringify(m50DirectBypass.json), /M50_DIRECT_PATH_BLOCKED/);
+
+    // Deactivate for new requests and disable the feature flag; this must not release the existing chain.
+    await syncPageToTab(checkerPage, "nav-governance");
+    await checkerPage.getByTestId("governance-tab-workflows").click();
+    await checkerPage.waitForSelector(`[data-testid^="approval-workflow-row-"]`);
+    const m50ActiveRow = checkerPage.locator('[data-testid^="approval-workflow-row-"]').filter({ hasText: m50WorkflowCode });
+    await checkerPage.once("dialog", (dialog) => dialog.accept());
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/deactivate") && r.status() === 200),
+      m50ActiveRow.getByTestId("approval-workflow-deactivate").click(),
+    ]);
+    await adminExec.query(
+      `UPDATE public.accounting_entities SET feature_flags=COALESCE(feature_flags,'{}'::jsonb)||'{"approval_workflows_enabled":false}'::jsonb WHERE id=$1`,
+      [aeId]
+    );
+
+    // Promote the seeded operator to a second admin for this isolated test stage, then restore its role.
+    await adminExec.query(
+      `UPDATE public.accounting_entity_memberships SET role_code='admin' WHERE accounting_entity_id=$1 AND principal_id=$2`,
+      [aeId, operatorId]
+    );
+    await operatorPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail);
+    await clickNavTestId(operatorPage, "nav-governance");
+    await operatorPage.waitForSelector('[data-testid="governance-tab-approvals"]');
+    await operatorPage.click('[data-testid="governance-tab-approvals"]');
+    await operatorPage.waitForSelector(`[data-testid="approval-open-${m50StageTwoId}"]`);
+    await operatorPage.getByTestId(`approval-open-${m50StageTwoId}`).click();
+    await operatorPage.waitForSelector('[data-testid="approval-stage-progress"]');
+    await operatorPage.getByTestId("locale-toggle-btn").click();
+    await operatorPage.waitForFunction(() => (document.querySelector('[data-testid="approval-stage-progress"]')?.textContent ?? "").includes("Approval workflow progress"));
+    const m50ProgressText = await operatorPage.textContent('[data-testid="approval-stage-progress"]');
+    assert.match(m50ProgressText ?? "", /2\s*\/\s*2/);
+    assert.match(m50ProgressText ?? "", /Salma Batch3 Checker/);
+    await Promise.all([
+      operatorPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/approvals/${m50StageTwoId}/decide`) && r.status() === 200),
+      operatorPage.getByTestId("approval-approve-btn").click(),
+    ]);
+    await operatorPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail);
+    await clickNavTestId(operatorPage, "nav-governance");
+    await operatorPage.waitForSelector('[data-testid="governance-tab-approvals"]');
+    await operatorPage.click('[data-testid="governance-tab-approvals"]');
+    await operatorPage.waitForSelector('[data-testid="approvals-filter-approved"]');
+    await Promise.all([
+      operatorPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/approvals") && r.url().includes("status=approved") && r.status() === 200),
+      operatorPage.getByTestId("approvals-filter-approved").click(),
+    ]);
+    await operatorPage.waitForFunction((docNum) =>
+      (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes(docNum), m50ProposalDoc);
+
+    const m50Final = await asOwner(aeId, async (tx) => {
+      const proposal = await tx.query(
+        `SELECT status, approved_exchange_rate_id FROM public.exchange_rate_proposals WHERE id=$1::uuid`, [m50ProposalId]);
+      const stages = await tx.query(
+        `SELECT status, step_order, checker_user_id FROM public.approval_instances WHERE accounting_entity_id=$1 AND chain_id=$2::uuid ORDER BY step_order`,
+        [aeId, m50ChainId]);
+      const audit = await tx.query(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs a JOIN public.approval_instances ai ON ai.id=a.entity_id
+         WHERE ai.accounting_entity_id=$1 AND ai.chain_id=$2::uuid AND a.action='approval.approved'`, [aeId,m50ChainId]);
+      const rate = proposal.rows[0]?.approved_exchange_rate_id
+        ? await tx.query(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE id=$1::uuid`,[proposal.rows[0].approved_exchange_rate_id])
+        : {rows:[{cnt:0}]};
+      return {proposal:proposal.rows[0],stages:stages.rows,audit:audit.rows[0],rate:rate.rows[0]};
+    });
+    assert.equal(m50Final.proposal.status,"approved");
+    assert.ok(m50Final.proposal.approved_exchange_rate_id);
+    assert.deepEqual(m50Final.stages.map((row)=>row.status),["approved","approved"]);
+    assert.equal(m50Final.stages[0].checker_user_id,checkerId);
+    assert.equal(m50Final.stages[1].checker_user_id,operatorId);
+    assert.equal(m50Final.audit.cnt,2);
+    assert.equal(m50Final.rate.cnt,1,"M50 final stage must append exactly one exchange-rate revision");
+    await adminExec.query(
+      `UPDATE public.accounting_entity_memberships SET role_code='operator' WHERE accounting_entity_id=$1 AND principal_id=$2`,
+      [aeId, operatorId]
+    );
+    await operatorPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
+
+    console.log("M50_MULTI_STAGE_APPROVAL_BROWSER_E2E=PASS (workflow CRUD/activate/deactivate, stage progress, atomic next-stage, direct P0-2 guard, in-flight snapshot, final effect once, reload/signInAndSync)");
 
     await syncPageToTab(makerPage, "nav-fx");
     await makerPage.selectOption('[data-testid="fx-reval-period-select"]', mayPeriodId);

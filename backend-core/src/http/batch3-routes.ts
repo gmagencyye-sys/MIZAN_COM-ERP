@@ -45,6 +45,7 @@ import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { MizanBatch3PersistencePort } from "../db/batch3-port.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
+import type { MizanV1ClosurePersistencePort } from "../db/v1-closure-port.js";
 import { assertPermission } from "../security/permissions.js";
 import {
   authenticateAndResolveContext,
@@ -85,6 +86,11 @@ function requireBatch3Port(persistence: MizanPersistencePort): MizanBatch3Persis
     );
   }
   return persistence.batch3;
+}
+
+function requireV1ClosurePort(persistence: MizanPersistencePort): MizanV1ClosurePersistencePort {
+  if (!persistence.v1Closure) throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M45/M50 approval persistence is not configured on this runtime.");
+  return persistence.v1Closure;
 }
 
 async function parseCommandRequest<TSchema extends z.ZodTypeAny>(params: {
@@ -597,6 +603,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
     const perm =
       cmd.payload.action === "submit" ? "expense_claim.submit" : "expense_claim.approve";
     const { ctx, b3 } = await authAndPerm(c, perm);
+    if (cmd.payload.action === "approve") await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"expense_claim",documentId:expenseId});
     const res = await b3.transitionExpenseClaim({
       ctx,
       commandId: cmd.commandId,
@@ -893,6 +900,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
         ? "depreciation.post"
         : "depreciation.preview";
     const { ctx, b3 } = await authAndPerm(c, perm);
+    if (cmd.payload.action === "approve") await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"depreciation_run",documentId:runId});
     const res = await b3.transitionDepreciationRun({
       ctx,
       commandId: cmd.commandId,
@@ -991,6 +999,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
       requireIdempotencyKeyHeader,
     });
     const { ctx, b3 } = await authAndPerm(c, "approval.approve");
+    await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"exchange_rate_proposal",documentId:proposalId});
     const res = await b3.reviewExchangeRateProposal({
       ctx,
       commandId: cmd.commandId,
@@ -1060,6 +1069,7 @@ export function registerBatch3Routes(params: RegisterBatch3RoutesParams): void {
       forbidLocalDraft: true,
     });
     const { ctx, b3 } = await authAndPerm(c, "journal_entry.post");
+    if (cmd.payload.action === "approve") await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"fx_revaluation",documentId:batchId});
     const res = await b3.transitionFxRevaluationBatch({
       ctx,
       commandId: cmd.commandId,

@@ -9,6 +9,9 @@ import {
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import {
   ApprovalDocumentTypeSchema,
+  CreateApprovalWorkflowPayloadSchema,
+  UpdateApprovalWorkflowPayloadSchema,
+  ApprovalWorkflowVersionPayloadSchema,
   ApprovalStatusSchema,
   CreateAccountPayloadSchema,
   CreateFiscalPeriodPayloadSchema,
@@ -643,4 +646,54 @@ export function registerV1ClosureRoutes(deps: {
     });
     return c.json(res.body, res.statusCode);
   });
+
+  // M50 — multi-stage approval workflow management
+  app.get("/api/v1/entities/:aeId/approval-workflows", async (c) => {
+    const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId");
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"approval_workflow.read");
+    const items=await requireV1ClosurePort(persistence).listApprovalWorkflows({ctx});
+    return c.json({ok:true,data:{accounting_entity_id:aeId,items},meta},200);
+  });
+  app.post("/api/v1/entities/:aeId/approval-workflows", async (c) => {
+    const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId"); const idemKey=requireIdempotencyKeyHeader(c);
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"approval_workflow.create");
+    const raw=await c.req.json().catch(()=>null); const payload=parseStrictBody(raw,CreateApprovalWorkflowPayloadSchema,"create approval workflow");
+    const {requestHash}=computeCanonicalRequestHash({method:c.req.method,path:c.req.path,accountingEntityId:aeId,payload:raw});
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"),requestHash);
+    const res=await requireV1ClosurePort(persistence).createApprovalWorkflow({ctx,commandId:randomUUID(),idempotencyKey:idemKey,requestHash,payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(res.body,res.statusCode);
+  });
+  app.patch("/api/v1/entities/:aeId/approval-workflows/:workflowId", async (c) => {
+    const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId"); const workflowId=assertUuidParam(c.req.param("workflowId"),"workflowId"); const idemKey=requireIdempotencyKeyHeader(c);
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"approval_workflow.update");
+    const raw=await c.req.json().catch(()=>null); const payload=parseStrictBody(raw,UpdateApprovalWorkflowPayloadSchema,"update approval workflow");
+    const {requestHash}=computeCanonicalRequestHash({method:c.req.method,path:c.req.path,accountingEntityId:aeId,payload:raw,expectedVersion:payload.expected_version});
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"),requestHash);
+    const res=await requireV1ClosurePort(persistence).updateApprovalWorkflow({ctx,commandId:randomUUID(),idempotencyKey:idemKey,requestHash,workflowId,payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(res.body,res.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/approval-workflows/:workflowId/activate", async (c) => {
+    const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId"); const workflowId=assertUuidParam(c.req.param("workflowId"),"workflowId"); const idemKey=requireIdempotencyKeyHeader(c);
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"approval_workflow.activate");
+    const raw=await c.req.json().catch(()=>null); const payload=parseStrictBody(raw,ApprovalWorkflowVersionPayloadSchema,"activate approval workflow");
+    const {requestHash}=computeCanonicalRequestHash({method:c.req.method,path:c.req.path,accountingEntityId:aeId,payload:raw,expectedVersion:payload.expected_version});
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"),requestHash);
+    const res=await requireV1ClosurePort(persistence).setApprovalWorkflowActive({ctx,commandId:randomUUID(),idempotencyKey:idemKey,requestHash,workflowId,expectedVersion:payload.expected_version,active:true,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(res.body,res.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/approval-workflows/:workflowId/deactivate", async (c) => {
+    const meta=buildMeta(c); const aeId=assertUuidParam(c.req.param("aeId"),"aeId"); const workflowId=assertUuidParam(c.req.param("workflowId"),"workflowId"); const idemKey=requireIdempotencyKeyHeader(c);
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"approval_workflow.deactivate");
+    const raw=await c.req.json().catch(()=>null); const payload=parseStrictBody(raw,ApprovalWorkflowVersionPayloadSchema,"deactivate approval workflow");
+    const {requestHash}=computeCanonicalRequestHash({method:c.req.method,path:c.req.path,accountingEntityId:aeId,payload:raw,expectedVersion:payload.expected_version});
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"),requestHash);
+    const res=await requireV1ClosurePort(persistence).setApprovalWorkflowActive({ctx,commandId:randomUUID(),idempotencyKey:idemKey,requestHash,workflowId,expectedVersion:payload.expected_version,active:false,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(res.body,res.statusCode);
+  });
+
 }

@@ -408,6 +408,18 @@ export const DecideApprovalPayloadSchema = z
     { message: "Rejection requires a decision note of at least 3 characters.", path: ["note"] }
   );
 
+
+export const ApprovalWorkflowStepInputSchema = z.object({ required_role_code: z.enum(["owner", "admin"]) }).strict();
+export const CreateApprovalWorkflowPayloadSchema = z.object({ workflow_code: z.string().trim().min(2).max(64), document_type: ApprovalDocumentTypeSchema, min_amount_minor: z.string().regex(UNSIGNED_MINOR_REGEX), steps: z.array(ApprovalWorkflowStepInputSchema).min(1).max(20) }).strict();
+export const UpdateApprovalWorkflowPayloadSchema = z.object({ expected_version: z.number().int().min(1), workflow_code: z.string().trim().min(2).max(64), document_type: ApprovalDocumentTypeSchema, min_amount_minor: z.string().regex(UNSIGNED_MINOR_REGEX), steps: z.array(ApprovalWorkflowStepInputSchema).min(1).max(20) }).strict();
+export const ApprovalWorkflowVersionPayloadSchema = z.object({ expected_version: z.number().int().min(1) }).strict();
+export const ApprovalWorkflowOutputSchema = z.object({
+  id: z.string().uuid(), accounting_entity_id: z.string().uuid(), workflow_code: z.string(), document_type: ApprovalDocumentTypeSchema,
+  min_amount_minor: z.string().regex(UNSIGNED_MINOR_REGEX), is_active: z.boolean(), version: z.number().int().min(1),
+  steps: z.array(z.object({ id: z.string().uuid(), step_order: z.number().int().min(1), required_role_code: z.enum(["owner", "admin"]) })),
+});
+export type ApprovalWorkflowOutput = z.infer<typeof ApprovalWorkflowOutputSchema>;
+
 export const ApprovalInboxItemSchema = z.object({
   id: z.string().uuid(),
   source: z.enum(["approval_instance", "domain_document"]),
@@ -432,6 +444,10 @@ export const ApprovalInboxItemSchema = z.object({
   can_current_actor_decide: z.boolean(),
   supports_reject: z.boolean(),
   reject_block_reason: z.string().nullable(),
+  workflow_id: z.string().uuid().nullable().optional(), chain_id: z.string().uuid().nullable().optional(),
+  step_order: z.number().int().positive().nullable().optional(), total_steps: z.number().int().positive().nullable().optional(),
+  required_role_code: z.enum(["owner", "admin"]).nullable().optional(),
+  prior_approvers: z.array(z.object({ user_id: z.string().uuid(), name: z.string(), status: z.string(), step_order: z.number().int().positive() })).optional(),
 });
 
 export const ApprovalInboxListOutputSchema = z.object({
@@ -451,3 +467,5 @@ export type ReceivableItem = z.infer<typeof ReceivableItemSchema>;
 export type CustomerStatementOutput = z.infer<typeof CustomerStatementOutputSchema>;
 export type UnifiedAgingReportOutput = z.infer<typeof UnifiedAgingReportOutputSchema>;
 export type ApprovalInboxItem = z.infer<typeof ApprovalInboxItemSchema>;
+export type CreateApprovalWorkflowPayload = z.infer<typeof CreateApprovalWorkflowPayloadSchema>;
+export type UpdateApprovalWorkflowPayload = z.infer<typeof UpdateApprovalWorkflowPayloadSchema>;

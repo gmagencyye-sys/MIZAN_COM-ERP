@@ -16519,6 +16519,1136 @@
         }
       }
     },
+    "/entities/{ae_id}/approval-workflows": {
+      "get": {
+        "operationId": "listApprovalWorkflows",
+        "summary": "List M50 multi-stage approval workflow definitions",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow definitions including version and ordered stages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "accounting_entity_id",
+                        "items"
+                      ],
+                      "properties": {
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "accounting_entity_id",
+                              "workflow_code",
+                              "document_type",
+                              "min_amount_minor",
+                              "is_active",
+                              "version",
+                              "steps"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "accounting_entity_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workflow_code": {
+                                "type": "string"
+                              },
+                              "document_type": {
+                                "type": "string",
+                                "enum": [
+                                  "supplier_invoice",
+                                  "supplier_payment",
+                                  "stock_transfer",
+                                  "expense_claim",
+                                  "depreciation_run",
+                                  "fx_revaluation",
+                                  "remittance_change_request",
+                                  "exchange_rate_proposal"
+                                ]
+                              },
+                              "min_amount_minor": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)$"
+                              },
+                              "is_active": {
+                                "type": "boolean"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "steps": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "id",
+                                    "step_order",
+                                    "required_role_code"
+                                  ],
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "step_order": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    },
+                                    "required_role_code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "owner",
+                                        "admin"
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "post": {
+        "operationId": "createApprovalWorkflow",
+        "summary": "Create an inactive M50 multi-stage approval workflow",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workflow_code",
+                  "document_type",
+                  "min_amount_minor",
+                  "steps"
+                ],
+                "properties": {
+                  "workflow_code": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64
+                  },
+                  "document_type": {
+                    "type": "string",
+                    "enum": [
+                      "supplier_invoice",
+                      "supplier_payment",
+                      "stock_transfer",
+                      "expense_claim",
+                      "depreciation_run",
+                      "fx_revaluation",
+                      "remittance_change_request",
+                      "exchange_rate_proposal"
+                    ]
+                  },
+                  "min_amount_minor": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "required_role_code"
+                      ],
+                      "properties": {
+                        "required_role_code": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "admin"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Workflow created inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "command_id",
+                    "request_hash_version",
+                    "data",
+                    "meta",
+                    "created_at_utc"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "command_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_hash_version": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "accounting_entity_id",
+                        "workflow_code",
+                        "document_type",
+                        "min_amount_minor",
+                        "is_active",
+                        "version",
+                        "steps"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow_code": {
+                          "type": "string"
+                        },
+                        "document_type": {
+                          "type": "string",
+                          "enum": [
+                            "supplier_invoice",
+                            "supplier_payment",
+                            "stock_transfer",
+                            "expense_claim",
+                            "depreciation_run",
+                            "fx_revaluation",
+                            "remittance_change_request",
+                            "exchange_rate_proposal"
+                          ]
+                        },
+                        "min_amount_minor": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "is_active": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "step_order",
+                              "required_role_code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "step_order": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "required_role_code": {
+                                "type": "string",
+                                "enum": [
+                                  "owner",
+                                  "admin"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "created_at_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approval-workflows/{workflow_id}": {
+      "patch": {
+        "operationId": "updateApprovalWorkflow",
+        "summary": "Update an inactive and unused workflow with optimistic version check",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expected_version",
+                  "workflow_code",
+                  "document_type",
+                  "min_amount_minor",
+                  "steps"
+                ],
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "workflow_code": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64
+                  },
+                  "document_type": {
+                    "type": "string",
+                    "enum": [
+                      "supplier_invoice",
+                      "supplier_payment",
+                      "stock_transfer",
+                      "expense_claim",
+                      "depreciation_run",
+                      "fx_revaluation",
+                      "remittance_change_request",
+                      "exchange_rate_proposal"
+                    ]
+                  },
+                  "min_amount_minor": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "required_role_code"
+                      ],
+                      "properties": {
+                        "required_role_code": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "admin"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Workflow updated and version incremented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "command_id",
+                    "request_hash_version",
+                    "data",
+                    "meta",
+                    "updated_at_utc"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "command_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_hash_version": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "accounting_entity_id",
+                        "workflow_code",
+                        "document_type",
+                        "min_amount_minor",
+                        "is_active",
+                        "version",
+                        "steps"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow_code": {
+                          "type": "string"
+                        },
+                        "document_type": {
+                          "type": "string",
+                          "enum": [
+                            "supplier_invoice",
+                            "supplier_payment",
+                            "stock_transfer",
+                            "expense_claim",
+                            "depreciation_run",
+                            "fx_revaluation",
+                            "remittance_change_request",
+                            "exchange_rate_proposal"
+                          ]
+                        },
+                        "min_amount_minor": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "is_active": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "step_order",
+                              "required_role_code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "step_order": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "required_role_code": {
+                                "type": "string",
+                                "enum": [
+                                  "owner",
+                                  "admin"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "updated_at_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approval-workflows/{workflow_id}/activate": {
+      "post": {
+        "operationId": "activateApprovalWorkflow",
+        "summary": "Activate workflow after eligible approver capacity check",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expected_version"
+                ],
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Workflow activated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "command_id",
+                    "request_hash_version",
+                    "data",
+                    "meta",
+                    "updated_at_utc"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "command_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_hash_version": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "accounting_entity_id",
+                        "workflow_code",
+                        "document_type",
+                        "min_amount_minor",
+                        "is_active",
+                        "version",
+                        "steps"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow_code": {
+                          "type": "string"
+                        },
+                        "document_type": {
+                          "type": "string",
+                          "enum": [
+                            "supplier_invoice",
+                            "supplier_payment",
+                            "stock_transfer",
+                            "expense_claim",
+                            "depreciation_run",
+                            "fx_revaluation",
+                            "remittance_change_request",
+                            "exchange_rate_proposal"
+                          ]
+                        },
+                        "min_amount_minor": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "is_active": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "step_order",
+                              "required_role_code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "step_order": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "required_role_code": {
+                                "type": "string",
+                                "enum": [
+                                  "owner",
+                                  "admin"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "updated_at_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approval-workflows/{workflow_id}/deactivate": {
+      "post": {
+        "operationId": "deactivateApprovalWorkflow",
+        "summary": "Deactivate workflow for new submissions only; in-flight chains remain pinned",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expected_version"
+                ],
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Workflow deactivated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "command_id",
+                    "request_hash_version",
+                    "data",
+                    "meta",
+                    "updated_at_utc"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "command_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_hash_version": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "accounting_entity_id",
+                        "workflow_code",
+                        "document_type",
+                        "min_amount_minor",
+                        "is_active",
+                        "version",
+                        "steps"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "accounting_entity_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow_code": {
+                          "type": "string"
+                        },
+                        "document_type": {
+                          "type": "string",
+                          "enum": [
+                            "supplier_invoice",
+                            "supplier_payment",
+                            "stock_transfer",
+                            "expense_claim",
+                            "depreciation_run",
+                            "fx_revaluation",
+                            "remittance_change_request",
+                            "exchange_rate_proposal"
+                          ]
+                        },
+                        "min_amount_minor": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "is_active": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "step_order",
+                              "required_role_code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "step_order": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "required_role_code": {
+                                "type": "string",
+                                "enum": [
+                                  "owner",
+                                  "admin"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "updated_at_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
     "/entities/{ae_id}/approvals": {
       "get": {
         "operationId": "listApprovals",
@@ -20089,6 +21219,1379 @@
           },
           "201": {
             "description": "CRM opportunity created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/leads/{lead_id}": {
+      "patch": {
+        "operationId": "updateCrmLead",
+        "summary": "Update a CRM lead with optimistic version check (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM lead updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/leads/{lead_id}/convert": {
+      "post": {
+        "operationId": "convertCrmLead",
+        "summary": "Atomically convert a CRM lead to a customer party and optional opportunity (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM lead converted"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/opportunities/{opportunity_id}": {
+      "patch": {
+        "operationId": "updateCrmOpportunity",
+        "summary": "Update a CRM opportunity with optimistic version check (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM opportunity updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close": {
+      "post": {
+        "operationId": "closeCrmOpportunity",
+        "summary": "Close a CRM opportunity as won or lost without automatic invoicing (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM opportunity closed"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/booking-resources": {
+      "get": {
+        "operationId": "listBookingResources",
+        "summary": "List bookable resources (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking resources list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBookingResource",
+        "summary": "Create a booking resource with slot and tax policy (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "description": "Booking resource created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/booking-resources/{resource_id}": {
+      "patch": {
+        "operationId": "updateBookingResource",
+        "summary": "Update booking resource pricing and tax policy; requires expected_version (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking resource updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
+      "post": {
+        "operationId": "deactivateBookingResource",
+        "summary": "Deactivate a booking resource; requires expected_version (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking resource deactivated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/bookings": {
+      "get": {
+        "operationId": "listBookings",
+        "summary": "List bookings with optional time-window filters (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from_utc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to_utc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bookings list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBooking",
+        "summary": "Create a resource booking with immutable BigInt price and tax snapshots (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "description": "Booking created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/bookings/{booking_id}": {
+      "patch": {
+        "operationId": "updateBooking",
+        "summary": "Update an unfinished booking; amounts change only with resource or time (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/bookings/{booking_id}/draft-invoice": {
+      "post": {
+        "operationId": "createBookingDraftInvoice",
+        "summary": "Create and link a one-time draft sales invoice for a completed booking (M44)",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ae_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "description": "Draft invoice created and linked to completed booking"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/bookings/{booking_id}/check-in": {
+      "post": {
+        "operationId": "checkInBooking",
+        "summary": "Check in a confirmed booking (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking checked in"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/bookings/{booking_id}/check-out": {
+      "post": {
+        "operationId": "checkOutBooking",
+        "summary": "Check out a booking and transition it to completed (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking completed"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/bookings/{booking_id}/cancel": {
+      "post": {
+        "operationId": "cancelBooking",
+        "summary": "Cancel a non-final booking (M44)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking cancelled"
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
@@ -24711,6 +27214,191 @@
         }
       }
     },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records": {
+      "get": {
+        "operationId": "listRentalMaintenanceRecords",
+        "summary": "List tenant-scoped maintenance history and operational expense records for a rental contract (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Maintenance records and operational expense amounts"
+          },
+          "403": {
+            "description": "Missing fixed_asset.read permission"
+          },
+          "404": {
+            "description": "Rental contract not found in this accounting entity"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRentalMaintenanceRecord",
+        "summary": "Create an operational maintenance record without automatically posting accounting entries (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRentalMaintenanceRecordCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Operational maintenance record created"
+          },
+          "403": {
+            "description": "Missing fixed_asset.update permission"
+          },
+          "409": {
+            "description": "Rental contract is not active or idempotency conflict"
+          },
+          "422": {
+            "description": "Maintenance record validation failed"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records/{record_id}": {
+      "patch": {
+        "operationId": "updateRentalMaintenanceRecord",
+        "summary": "Update a non-terminal maintenance record or advance its lifecycle (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Maintenance record updated"
+          },
+          "403": {
+            "description": "Missing fixed_asset.update permission"
+          },
+          "404": {
+            "description": "Maintenance record not found in this accounting entity"
+          },
+          "409": {
+            "description": "Invalid transition or finalized maintenance record"
+          },
+          "422": {
+            "description": "Maintenance record validation failed"
+          }
+        }
+      }
+    },
     "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/accrue": {
       "post": {
         "operationId": "accrueRentalInstallment",
@@ -25996,27 +28684,6 @@
                                 }
                               }
                             },
-                            "total_estimated_cost_minor": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "pattern": "^-?(0|[1-9]\\d*)$"
-                            },
-                            "total_actual_cost_minor": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "pattern": "^-?(0|[1-9]\\d*)$"
-                            },
-                            "total_cost_variance_minor": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "pattern": "^-?(0|[1-9]\\d*)$"
-                            },
                             "ongoing_totals_by_currency": {
                               "type": "array",
                               "items": {
@@ -26095,6 +28762,27 @@
                                   }
                                 }
                               }
+                            },
+                            "total_estimated_cost_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
+                            },
+                            "total_actual_cost_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
+                            },
+                            "total_cost_variance_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
                             }
                           }
                         }
@@ -27617,1564 +30305,6 @@
         }
       }
     },
-    "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records": {
-      "get": {
-        "operationId": "listRentalMaintenanceRecords",
-        "summary": "List tenant-scoped maintenance history and operational expense records for a rental contract (M39)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "contract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Maintenance records and operational expense amounts"
-          },
-          "403": {
-            "description": "Missing fixed_asset.read permission"
-          },
-          "404": {
-            "description": "Rental contract not found in this accounting entity"
-          }
-        }
-      },
-      "post": {
-        "operationId": "createRentalMaintenanceRecord",
-        "summary": "Create an operational maintenance record without automatically posting accounting entries (M39)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "contract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateRentalMaintenanceRecordCommand"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Operational maintenance record created"
-          },
-          "403": {
-            "description": "Missing fixed_asset.update permission"
-          },
-          "409": {
-            "description": "Rental contract is not active or idempotency conflict"
-          },
-          "422": {
-            "description": "Maintenance record validation failed"
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records/{record_id}": {
-      "patch": {
-        "operationId": "updateRentalMaintenanceRecord",
-        "summary": "Update a non-terminal maintenance record or advance its lifecycle (M39)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "contract_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "record_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordCommand"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Maintenance record updated"
-          },
-          "403": {
-            "description": "Missing fixed_asset.update permission"
-          },
-          "404": {
-            "description": "Maintenance record not found in this accounting entity"
-          },
-          "409": {
-            "description": "Invalid transition or finalized maintenance record"
-          },
-          "422": {
-            "description": "Maintenance record validation failed"
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/crm/leads/{lead_id}": {
-      "patch": {
-        "operationId": "updateCrmLead",
-        "summary": "Update a CRM lead with optimistic version check (M46)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "lead_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "CRM lead updated"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/crm/leads/{lead_id}/convert": {
-      "post": {
-        "operationId": "convertCrmLead",
-        "summary": "Atomically convert a CRM lead to a customer party and optional opportunity (M46)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "lead_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "CRM lead converted"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/crm/opportunities/{opportunity_id}": {
-      "patch": {
-        "operationId": "updateCrmOpportunity",
-        "summary": "Update a CRM opportunity with optimistic version check (M46)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "opportunity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "CRM opportunity updated"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close": {
-      "post": {
-        "operationId": "closeCrmOpportunity",
-        "summary": "Close a CRM opportunity as won or lost without automatic invoicing (M46)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "opportunity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "CRM opportunity closed"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/booking-resources": {
-      "get": {
-        "operationId": "listBookingResources",
-        "summary": "List bookable resources (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "include_inactive",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Booking resources list"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      },
-      "post": {
-        "operationId": "createBookingResource",
-        "summary": "Create a booking resource with slot and tax policy (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Idempotent replay"
-          },
-          "201": {
-            "description": "Booking resource created"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/booking-resources/{resource_id}": {
-      "patch": {
-        "operationId": "updateBookingResource",
-        "summary": "Update booking resource pricing and tax policy; requires expected_version (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "resource_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking resource updated"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
-      "post": {
-        "operationId": "deactivateBookingResource",
-        "summary": "Deactivate a booking resource; requires expected_version (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "resource_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking resource deactivated"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/bookings": {
-      "get": {
-        "operationId": "listBookings",
-        "summary": "List bookings with optional time-window filters (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "from_utc",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          {
-            "name": "to_utc",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Bookings list"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      },
-      "post": {
-        "operationId": "createBooking",
-        "summary": "Create a resource booking with immutable BigInt price and tax snapshots (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Idempotent replay"
-          },
-          "201": {
-            "description": "Booking created"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/bookings/{booking_id}": {
-      "patch": {
-        "operationId": "updateBooking",
-        "summary": "Update an unfinished booking; amounts change only with resource or time (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking updated"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/bookings/{booking_id}/check-in": {
-      "post": {
-        "operationId": "checkInBooking",
-        "summary": "Check in a confirmed booking (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking checked in"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/bookings/{booking_id}/check-out": {
-      "post": {
-        "operationId": "checkOutBooking",
-        "summary": "Check out a booking and transition it to completed (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking completed"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/bookings/{booking_id}/cancel": {
-      "post": {
-        "operationId": "cancelBooking",
-        "summary": "Cancel a non-final booking (M44)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Booking cancelled"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/bookings/{booking_id}/draft-invoice": {
-      "post": {
-        "operationId": "createBookingDraftInvoice",
-        "summary": "Create and link a one-time draft sales invoice for a completed booking (M44)",
-        "parameters": [
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "ae_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          },
-          {
-            "name": "X-Request-Hash",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Idempotent replay"
-          },
-          "201": {
-            "description": "Draft invoice created and linked to completed booking"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
-            "headers": {
-              "Retry-After": {
-                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
-                "required": true,
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
     "/entities/{aeId}/sites": {
       "get": {
         "operationId": "listSites",
@@ -29407,6 +30537,12 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
                       "display_name": {
                         "type": "string",
                         "minLength": 1,
@@ -29419,19 +30555,13 @@
                         ],
                         "format": "uuid"
                       },
-                      "is_main": {
+                      "is_active": {
                         "type": "boolean",
                         "enum": [
                           true
                         ]
                       },
-                      "code": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 32,
-                        "pattern": "^[A-Za-z0-9_-]+$"
-                      },
-                      "is_active": {
+                      "is_main": {
                         "type": "boolean",
                         "enum": [
                           true
@@ -30031,6 +31161,471 @@
       }
     },
     "schemas": {
+      "ProductionOrderQuantity": {
+        "type": "string",
+        "pattern": "^[1-9]\\d*$",
+        "description": "Positive signed BIGINT decimal string; no JSON floating-point quantities."
+      },
+      "ProductionOrderStatus": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "released",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "CreateProductionOrderPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_number",
+          "bom_header_id",
+          "warehouse_id",
+          "planned_qty_scaled",
+          "unit_scale"
+        ],
+        "properties": {
+          "order_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "bom_header_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warehouse_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "planned_qty_scaled": {
+            "$ref": "#/components/schemas/ProductionOrderQuantity"
+          },
+          "unit_scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        }
+      },
+      "UpdateProductionOrderPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "order_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "warehouse_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "planned_qty_scaled": {
+            "$ref": "#/components/schemas/ProductionOrderQuantity"
+          }
+        }
+      },
+      "CancelProductionOrderPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cancel_reason"
+        ],
+        "properties": {
+          "cancel_reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        }
+      },
+      "CreateProductionOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CreateProductionOrderPayload"
+              }
+            }
+          }
+        ]
+      },
+      "UpdateProductionOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/UpdateProductionOrderPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CancelProductionOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CancelProductionOrderPayload"
+              }
+            }
+          }
+        ]
+      },
+      "ProductionOrderRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "accounting_entity_id",
+          "order_number",
+          "bom_header_id",
+          "finished_item_id",
+          "finished_item_name",
+          "warehouse_id",
+          "warehouse_code",
+          "planned_qty_scaled",
+          "completed_qty_scaled",
+          "unit_scale",
+          "status",
+          "created_at_utc"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accounting_entity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "string"
+          },
+          "bom_header_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finished_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finished_item_name": {
+            "type": "string"
+          },
+          "warehouse_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warehouse_code": {
+            "type": "string"
+          },
+          "planned_qty_scaled": {
+            "$ref": "#/components/schemas/ProductionOrderQuantity"
+          },
+          "completed_qty_scaled": {
+            "type": "string",
+            "pattern": "^(0|[1-9]\\d*)$"
+          },
+          "unit_scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProductionOrderStatus"
+          },
+          "released_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "released_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "completed_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completed_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cancelled_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "total_material_cost_minor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BigInt minor units; null when report.cost_margin.read is absent."
+          },
+          "currency_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Redacted when report.cost_margin.read is absent."
+          },
+          "journal_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Redacted when report.cost_margin.read is absent; null for zero material cost."
+          },
+          "created_at_utc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ProductionOrderResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "production_order"
+            ],
+            "properties": {
+              "production_order": {
+                "$ref": "#/components/schemas/ProductionOrderRecord"
+              }
+            }
+          }
+        }
+      },
+      "ProductionOrderListResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductionOrderRecord"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProductionOrderLookupOptionsResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "boms",
+              "warehouses"
+            ],
+            "properties": {
+              "boms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "bom_code",
+                    "finished_item_id",
+                    "finished_item_name",
+                    "output_qty_scaled",
+                    "unit_scale"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "bom_code": {
+                      "type": "string"
+                    },
+                    "finished_item_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "finished_item_name": {
+                      "type": "string"
+                    },
+                    "output_qty_scaled": {
+                      "type": "string"
+                    },
+                    "unit_scale": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "warehouses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "code",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProductionOrderActionPayload": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ReleaseProductionOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/ProductionOrderActionPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CompleteProductionOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/ProductionOrderActionPayload"
+              }
+            }
+          }
+        ]
+      },
       "BomQuantity": {
         "type": "string",
         "pattern": "^(0|[1-9]\\d*)$",
@@ -30314,6 +31909,25 @@
             "type": "object"
           }
         }
+      },
+      "ExpectedVersionCommandEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "expected_version"
+            ],
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        ]
       },
       "DocumentAttribution": {
         "type": "object",
@@ -33349,6 +34963,247 @@
         "pattern": "^\\d{1,12}(\\.\\d{1,6})?$",
         "description": "Positive NUMERIC(18,6) direct quote."
       },
+      "RentalMaintenanceRecordItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "accounting_entity_id",
+          "rental_contract_id",
+          "record_code",
+          "maintenance_type",
+          "status",
+          "title",
+          "maintenance_date",
+          "expense_amount_minor",
+          "currency_code",
+          "created_at_utc",
+          "updated_at_utc"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accounting_entity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rental_contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "record_code": {
+            "type": "string"
+          },
+          "maintenance_type": {
+            "type": "string",
+            "enum": [
+              "preventive",
+              "corrective",
+              "inspection",
+              "repair",
+              "other"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "in_progress",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "maintenance_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expense_amount_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "currency_code": {
+            "type": "string"
+          },
+          "completion_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "completed_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cancelled_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at_utc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at_utc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateRentalMaintenanceRecordPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "record_code",
+          "maintenance_type",
+          "title",
+          "maintenance_date"
+        ],
+        "properties": {
+          "record_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "maintenance_type": {
+            "type": "string",
+            "enum": [
+              "preventive",
+              "corrective",
+              "inspection",
+              "repair",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 180
+          },
+          "maintenance_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "vendor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 180
+          },
+          "expense_amount_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          }
+        }
+      },
+      "UpdateRentalMaintenanceRecordPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "maintenance_type": {
+            "type": "string",
+            "enum": [
+              "preventive",
+              "corrective",
+              "inspection",
+              "repair",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 180
+          },
+          "maintenance_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "vendor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 180
+          },
+          "expense_amount_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "completion_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "in_progress",
+              "completed",
+              "cancelled"
+            ]
+          }
+        }
+      },
       "CreateRentalAssetPayload": {
         "type": "object",
         "additionalProperties": false,
@@ -34031,6 +35886,48 @@
             "type": "string"
           }
         }
+      },
+      "CreateRentalMaintenanceRecordCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CreateRentalMaintenanceRecordPayload"
+              }
+            }
+          }
+        ]
+      },
+      "UpdateRentalMaintenanceRecordCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordPayload"
+              }
+            }
+          }
+        ]
       },
       "CreateRentalAssetCommand": {
         "allOf": [
@@ -34764,289 +36661,6 @@
           }
         ]
       },
-      "RentalMaintenanceRecordItem": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "accounting_entity_id",
-          "rental_contract_id",
-          "record_code",
-          "maintenance_type",
-          "status",
-          "title",
-          "maintenance_date",
-          "expense_amount_minor",
-          "currency_code",
-          "created_at_utc",
-          "updated_at_utc"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "accounting_entity_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "rental_contract_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "record_code": {
-            "type": "string"
-          },
-          "maintenance_type": {
-            "type": "string",
-            "enum": [
-              "preventive",
-              "corrective",
-              "inspection",
-              "repair",
-              "other"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "planned",
-              "in_progress",
-              "completed",
-              "cancelled"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "maintenance_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vendor_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expense_amount_minor": {
-            "$ref": "#/components/schemas/RentalMinorString"
-          },
-          "currency_code": {
-            "type": "string"
-          },
-          "completion_notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "created_by_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "updated_by_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "completed_by_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "completed_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "cancelled_by_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "cancelled_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "created_at_utc": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at_utc": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "CreateRentalMaintenanceRecordPayload": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "record_code",
-          "maintenance_type",
-          "title",
-          "maintenance_date"
-        ],
-        "properties": {
-          "record_code": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80
-          },
-          "maintenance_type": {
-            "type": "string",
-            "enum": [
-              "preventive",
-              "corrective",
-              "inspection",
-              "repair",
-              "other"
-            ]
-          },
-          "title": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 180
-          },
-          "maintenance_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "vendor_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 180
-          },
-          "expense_amount_minor": {
-            "$ref": "#/components/schemas/RentalMinorString"
-          }
-        }
-      },
-      "UpdateRentalMaintenanceRecordPayload": {
-        "type": "object",
-        "additionalProperties": false,
-        "minProperties": 1,
-        "properties": {
-          "maintenance_type": {
-            "type": "string",
-            "enum": [
-              "preventive",
-              "corrective",
-              "inspection",
-              "repair",
-              "other"
-            ]
-          },
-          "title": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 180
-          },
-          "maintenance_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "vendor_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 180
-          },
-          "expense_amount_minor": {
-            "$ref": "#/components/schemas/RentalMinorString"
-          },
-          "completion_notes": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "planned",
-              "in_progress",
-              "completed",
-              "cancelled"
-            ]
-          }
-        }
-      },
-      "CreateRentalMaintenanceRecordCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/CreateRentalMaintenanceRecordPayload"
-              }
-            }
-          }
-        ]
-      },
-      "UpdateRentalMaintenanceRecordCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordPayload"
-              }
-            }
-          }
-        ]
-      },
       "WorkOrderNonNegativeInt64MinorString": {
         "type": "string",
         "pattern": "^(0|[1-9]\\d*)$",
@@ -35119,490 +36733,6 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/RecordWorkOrderActualCostPayload"
-              }
-            }
-          }
-        ]
-      },
-      "ProductionOrderQuantity": {
-        "type": "string",
-        "pattern": "^[1-9]\\d*$",
-        "description": "Positive signed BIGINT decimal string; no JSON floating-point quantities."
-      },
-      "ProductionOrderStatus": {
-        "type": "string",
-        "enum": [
-          "planned",
-          "released",
-          "completed",
-          "cancelled"
-        ]
-      },
-      "CreateProductionOrderPayload": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "order_number",
-          "bom_header_id",
-          "warehouse_id",
-          "planned_qty_scaled",
-          "unit_scale"
-        ],
-        "properties": {
-          "order_number": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "bom_header_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "warehouse_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "planned_qty_scaled": {
-            "$ref": "#/components/schemas/ProductionOrderQuantity"
-          },
-          "unit_scale": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 6
-          }
-        }
-      },
-      "UpdateProductionOrderPayload": {
-        "type": "object",
-        "additionalProperties": false,
-        "minProperties": 1,
-        "properties": {
-          "order_number": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "warehouse_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "planned_qty_scaled": {
-            "$ref": "#/components/schemas/ProductionOrderQuantity"
-          }
-        }
-      },
-      "CancelProductionOrderPayload": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "cancel_reason"
-        ],
-        "properties": {
-          "cancel_reason": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 500
-          }
-        }
-      },
-      "CreateProductionOrderCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/CreateProductionOrderPayload"
-              }
-            }
-          }
-        ]
-      },
-      "UpdateProductionOrderCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/UpdateProductionOrderPayload"
-              }
-            }
-          }
-        ]
-      },
-      "CancelProductionOrderCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/CancelProductionOrderPayload"
-              }
-            }
-          }
-        ]
-      },
-      "ProductionOrderRecord": {
-        "type": "object",
-        "required": [
-          "id",
-          "accounting_entity_id",
-          "order_number",
-          "bom_header_id",
-          "finished_item_id",
-          "finished_item_name",
-          "warehouse_id",
-          "warehouse_code",
-          "planned_qty_scaled",
-          "completed_qty_scaled",
-          "unit_scale",
-          "status",
-          "created_at_utc"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "accounting_entity_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "order_number": {
-            "type": "string"
-          },
-          "bom_header_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finished_item_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finished_item_name": {
-            "type": "string"
-          },
-          "warehouse_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "warehouse_code": {
-            "type": "string"
-          },
-          "planned_qty_scaled": {
-            "$ref": "#/components/schemas/ProductionOrderQuantity"
-          },
-          "completed_qty_scaled": {
-            "type": "string",
-            "pattern": "^(0|[1-9]\\d*)$"
-          },
-          "unit_scale": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 6
-          },
-          "status": {
-            "$ref": "#/components/schemas/ProductionOrderStatus"
-          },
-          "released_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "released_by_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "completed_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "completed_by_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "cancelled_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "cancelled_by_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "cancel_reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 500
-          },
-          "total_material_cost_minor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "BigInt minor units; null when report.cost_margin.read is absent."
-          },
-          "currency_code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Redacted when report.cost_margin.read is absent."
-          },
-          "journal_entry_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "Redacted when report.cost_margin.read is absent; null for zero material cost."
-          },
-          "created_at_utc": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at_utc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        }
-      },
-      "ProductionOrderResponse": {
-        "type": "object",
-        "required": [
-          "ok",
-          "data"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "required": [
-              "production_order"
-            ],
-            "properties": {
-              "production_order": {
-                "$ref": "#/components/schemas/ProductionOrderRecord"
-              }
-            }
-          }
-        }
-      },
-      "ProductionOrderListResponse": {
-        "type": "object",
-        "required": [
-          "ok",
-          "data"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "required": [
-              "items"
-            ],
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ProductionOrderRecord"
-                }
-              }
-            }
-          }
-        }
-      },
-      "ProductionOrderLookupOptionsResponse": {
-        "type": "object",
-        "required": [
-          "ok",
-          "data"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "required": [
-              "boms",
-              "warehouses"
-            ],
-            "properties": {
-              "boms": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "bom_code",
-                    "finished_item_id",
-                    "finished_item_name",
-                    "output_qty_scaled",
-                    "unit_scale"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "bom_code": {
-                      "type": "string"
-                    },
-                    "finished_item_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "finished_item_name": {
-                      "type": "string"
-                    },
-                    "output_qty_scaled": {
-                      "type": "string"
-                    },
-                    "unit_scale": {
-                      "type": "integer"
-                    }
-                  }
-                }
-              },
-              "warehouses": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "code",
-                    "name"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "ProductionOrderActionPayload": {
-        "type": "object",
-        "additionalProperties": false
-      },
-      "ReleaseProductionOrderCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/ProductionOrderActionPayload"
-              }
-            }
-          }
-        ]
-      },
-      "CompleteProductionOrderCommand": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "execution_mode": {
-                "type": "string",
-                "enum": [
-                  "CLOUD_LINKED_ONLINE_CENTRAL"
-                ]
-              },
-              "payload": {
-                "$ref": "#/components/schemas/ProductionOrderActionPayload"
-              }
-            }
-          }
-        ]
-      },
-      "ExpectedVersionCommandEnvelope": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CommandEnvelope"
-          },
-          {
-            "type": "object",
-            "required": [
-              "expected_version"
-            ],
-            "properties": {
-              "expected_version": {
-                "type": "integer",
-                "minimum": 1
               }
             }
           }

@@ -129,8 +129,8 @@ test("E4 Web M39: catalog parity (50 true / 10 false), quick jump, CON-13, and t
   assert.equal(m39?.functional_module_id, 39);
   assert.equal(m39?.isImplemented, true);
   assert.equal(m39?.requiredReadPermission, "fixed_asset.read");
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 55);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 5);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 56);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 4);
   assert.ok(searchQuickJumpItems("rental").some((item) => item.key === "assets-rentals"));
   assert.ok(searchQuickJumpItems("إيجار").some((item) => item.key === "assets-rentals"));
 

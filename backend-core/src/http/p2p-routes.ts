@@ -47,6 +47,7 @@ import {
 } from "../contracts/p2p-schemas.js";
 import type { MizanP2pPersistencePort } from "../db/p2p-port.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
+import type { MizanV1ClosurePersistencePort } from "../db/v1-closure-port.js";
 import { assertPermission } from "../security/permissions.js";
 import {
   authenticateAndResolveContext,
@@ -83,6 +84,11 @@ function requireP2pPort(persistence: MizanPersistencePort): MizanP2pPersistenceP
     );
   }
   return persistence.p2p;
+}
+
+function requireV1ClosurePort(persistence: MizanPersistencePort): MizanV1ClosurePersistencePort {
+  if (!persistence.v1Closure) throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M45/M50 approval persistence is not configured on this runtime.");
+  return persistence.v1Closure;
 }
 
 async function parseCommandRequest<TSchema extends z.ZodTypeAny>(params: {
@@ -756,6 +762,7 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "supplier_invoice.post");
+    await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"supplier_invoice",documentId:invoiceId});
     const port = requireP2pPort(persistence);
     const result = await port.postSupplierInvoice({
       ctx,
@@ -1065,6 +1072,7 @@ export function registerP2pRoutes(p: RegisterP2pRoutesParams): void {
     });
     const ctx = await authEntity(c, aeId);
     assertPermission(ctx.actor.role_code, "payment.post");
+    await requireV1ClosurePort(persistence).assertDirectApprovalAllowed({ctx,documentType:"supplier_payment",documentId:paymentId});
     const port = requireP2pPort(persistence);
     const result = await port.postSupplierPayment({
       ctx,

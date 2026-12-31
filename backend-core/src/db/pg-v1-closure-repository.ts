@@ -9,6 +9,7 @@ import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error
 import {
   type ApprovalDocumentType,
   type ApprovalInboxItem,
+  type ApprovalWorkflowOutput,
   type CustomerStatementCurrencySectionSchema,
   type CustomerStatementOutput,
   type FiscalPeriodOutput,
@@ -24,6 +25,7 @@ import type { z } from "zod";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
+import type { M50FinalizationMarker } from "./pg-m50-approval-guard.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 import {
   assertIdempotencyActorMatches,
@@ -562,7 +564,114 @@ export function createPgV1ClosurePersistencePort(
     return null;
   }
 
+
+  async function loadApprovalWorkflowInTx(tx: SqlExecutor, aeId: string, workflowId: string): Promise<ApprovalWorkflowOutput> {
+    const w=(await tx.query<Record<string,unknown>>(`SELECT id,accounting_entity_id,workflow_code,document_kind,min_amount_minor::text,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId])).rows[0];
+    if(!w)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+    const steps=(await tx.query<Record<string,unknown>>(`SELECT id,step_order,required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
+    return {id:String(w["id"]),accounting_entity_id:String(w["accounting_entity_id"]),workflow_code:String(w["workflow_code"]),document_type:String(w["document_kind"]) as ApprovalWorkflowOutput["document_type"],min_amount_minor:String(w["min_amount_minor"]),is_active:Boolean(w["is_active"]),version:Number(w["version"]),steps:steps.map(s=>({id:String(s["id"]),step_order:Number(s["step_order"]),required_role_code:String(s["required_role_code"]) as "owner"|"admin"}))};
+  }
+
   return {
+async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
+      const aeId=ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const entityTable=mapApprovalDocumentTypeToTable(documentType);
+        const pending=await tx.query<{workflow_id:string|null}>(
+          `SELECT workflow_id FROM public.approval_instances
+           WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
+           LIMIT 1`,[aeId,entityTable,documentId]);
+        if(pending.rows[0]?.workflow_id){
+          throw new MizanApiError("CONFLICT","This document is controlled by an in-flight multi-stage approval chain; use the approvals inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+        const flag=await tx.query<{enabled:boolean}>(
+          `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled
+           FROM public.accounting_entities WHERE id=$1`,[aeId]);
+        if(!flag.rows[0]?.enabled)return;
+        const snap=await loadDocumentSnapshotInTx(tx,aeId,documentType,documentId,false);
+        if(!snap)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Document not found in this accounting entity.");
+        let baseAmount=snap.amountMinor;
+        if(baseAmount!==null&&snap.currencyCode!==null){
+          const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
+          if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
+            const rateTable=documentType==="supplier_invoice"?"supplier_invoices":documentType==="supplier_payment"?"payments":documentType==="expense_claim"?"expenses":null;
+            if(rateTable){
+              const converted=await tx.query<{base_minor:string|null}>(
+                `SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable}
+                 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,documentId,baseAmount]);
+              baseAmount=converted.rows[0]?.base_minor??null;
+            }else baseAmount=null;
+          }
+        }
+        const match=await tx.query(
+          `SELECT 1 FROM public.approval_workflows
+           WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
+             AND min_amount_minor<=public.fn_m50_approval_amount($2,$3::numeric) LIMIT 1`,
+          [aeId,documentType,baseAmount]);
+        if(match.rows.length){
+          throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+        }
+      });
+    },
+
+    async listApprovalWorkflows({ctx}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const rows=(await tx.query<Record<string,unknown>>(`SELECT id FROM public.approval_workflows WHERE accounting_entity_id=$1 ORDER BY workflow_code,id`,[aeId])).rows;
+        const result:ApprovalWorkflowOutput[]=[]; for(const row of rows)result.push(await loadApprovalWorkflowInTx(tx,aeId,String(row["id"]))); return result;
+      });
+    },
+    async createApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const id=randomUUID();
+        await tx.query(`INSERT INTO public.approval_workflows(id,accounting_entity_id,workflow_code,document_kind,min_amount_minor,is_active,created_by_user_id,version,updated_at_utc,updated_by_user_id) VALUES($1,$2,$3,$4,$5::bigint,false,$6,1,$7::timestamptz,$6)`,[id,aeId,payload.workflow_code,payload.document_type,payload.min_amount_minor,ctx.actor.user_id,nowUtcIso]);
+        for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,id,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,id); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,id,body,ctx.actor.user_id); return {statusCode:201,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+    async updateApprovalWorkflow({ctx,commandId,idempotencyKey,requestHash,workflowId,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const row=(await tx.query<Record<string,unknown>>(`SELECT workflow_code,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid FOR UPDATE`,[aeId,workflowId])).rows[0];
+        if(!row)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+        const version=Number(row["version"]); if(version!==payload.expected_version)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},version);
+        const used=(await tx.query(`SELECT 1 FROM public.approval_instances WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid LIMIT 1`,[aeId,workflowId])).rows.length>0;
+        if(Boolean(row["is_active"])||used)throw new MizanApiError("CONFLICT","Active or used approval workflows are immutable.",{conflict_reason:"M50_WORKFLOW_IMMUTABLE"});
+        await tx.query(`UPDATE public.approval_workflows SET workflow_code=$3,document_kind=$4,min_amount_minor=$5::bigint,version=version+1,updated_at_utc=$6::timestamptz,updated_by_user_id=$7 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId,payload.workflow_code,payload.document_type,payload.min_amount_minor,nowUtcIso,ctx.actor.user_id]);
+        await tx.query(`DELETE FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid`,[aeId,workflowId]);
+        for(let i=0;i<payload.steps.length;i++)await tx.query(`INSERT INTO public.approval_steps(accounting_entity_id,workflow_id,step_order,required_role_code,updated_at_utc,updated_by_user_id) VALUES($1,$2::uuid,$3,$4,$5::timestamptz,$6)`,[aeId,workflowId,i+1,payload.steps[i]!.required_role_code,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+    async setApprovalWorkflowActive({ctx,commandId,idempotencyKey,requestHash,workflowId,expectedVersion,active,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:${aeId}:${idempotencyKey}`]);
+        const replay=await lookupIdemInTx(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
+        const row=(await tx.query<Record<string,unknown>>(`SELECT workflow_code,is_active,version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND id=$2::uuid FOR UPDATE`,[aeId,workflowId])).rows[0];
+        if(!row)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Approval workflow not found.");
+        const version=Number(row["version"]); if(version!==expectedVersion)throw new MizanApiError("STALE_VERSION","Approval workflow version conflict.",{},version);
+        if(active){
+          const roles=(await tx.query<{required_role_code:string}>(`SELECT required_role_code FROM public.approval_steps WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,[aeId,workflowId])).rows;
+          if(!roles.length)throw new MizanApiError("CONFLICT","Workflow requires at least one approval step.",{conflict_reason:"M50_EMPTY_WORKFLOW"});
+          const eligible=(await tx.query<{role_code:string;count:string}>(`SELECT m.role_code,count(*)::text AS count FROM public.accounting_entity_memberships m JOIN public.principals p ON p.id=m.principal_id WHERE m.accounting_entity_id=$1 AND m.status='active' AND p.status='active' AND m.role_code IN ('owner','admin') GROUP BY m.role_code`,[aeId])).rows;
+          const counts=new Map(eligible.map(x=>[x.role_code,Number(x.count)]));
+          const ownerNeed=roles.filter(x=>x.required_role_code==="owner").length, adminNeed=roles.filter(x=>x.required_role_code==="admin").length;
+          if((counts.get("owner")??0)<ownerNeed||(counts.get("admin")??0)<adminNeed||(counts.get("owner")??0)+(counts.get("admin")??0)<roles.length)throw new MizanApiError("CONFLICT","Insufficient active eligible approvers for all workflow stages.",{conflict_reason:"M50_INSUFFICIENT_APPROVERS"});
+        }
+        await tx.query(`UPDATE public.approval_workflows SET is_active=$3,version=version+1,updated_at_utc=$4::timestamptz,updated_by_user_id=$5 WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,workflowId,active,nowUtcIso,ctx.actor.user_id]);
+        const data=await loadApprovalWorkflowInTx(tx,aeId,workflowId); const body={ok:true,command_id:commandId,request_hash_version:REQUEST_HASH_VERSION,data,meta};
+        await saveIdemInTx(tx,aeId,idempotencyKey,requestHash,workflowId,body,ctx.actor.user_id); return {statusCode:200,body};
+      });}catch(err){mapClosurePgError(err);}
+    },
+
     async listJournalEntries({ ctx, fromDate, toDate, fiscalPeriodId, documentNumber, search, status, limit, offset }) {
       const aeId = ctx.entity.accounting_entity_id;
       const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
@@ -2090,7 +2199,7 @@ export function createPgV1ClosurePersistencePort(
                 ON ai.entity_table = 'supplier_remittance_change_requests' AND rc.accounting_entity_id = ai.accounting_entity_id AND rc.id = ai.entity_id
               LEFT JOIN public.exchange_rate_proposals erp
                 ON ai.entity_table = 'exchange_rate_proposals' AND erp.accounting_entity_id = ai.accounting_entity_id AND erp.id = ai.entity_id
-              WHERE ai.accounting_entity_id = $1
+              WHERE ai.accounting_entity_id = $1 AND ai.status <> 'expired'
 
               UNION ALL
 
@@ -2310,8 +2419,17 @@ export function createPgV1ClosurePersistencePort(
           params.push(safeLimit, safeOffset);
           const listRes = await tx.query<Record<string, unknown>>(
             `${unifiedCte}
-             SELECT ua.*
+             SELECT ua.*, ai.workflow_id, ai.chain_id, ai.step_order, ai.total_steps, ai.required_role_code,
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('step_order', pai.step_order, 'user_id', pai.checker_user_id,
+                        'name', pp.display_name, 'status', pai.status) ORDER BY pai.step_order)
+                      FROM public.approval_instances pai
+                      LEFT JOIN public.principals pp ON pp.id = pai.checker_user_id
+                      WHERE pai.accounting_entity_id = $1 AND pai.chain_id = ai.chain_id AND pai.status = 'approved' AND pai.step_order < ai.step_order
+                    ), '[]'::jsonb) AS prior_approvers
              FROM unified_approvals ua
+             LEFT JOIN public.approval_instances ai
+               ON ua.source = 'approval_instance' AND ai.accounting_entity_id = $1 AND ai.id = ua.id
              WHERE ${whereSql}
              ORDER BY ua.created_at_utc DESC, ua.id DESC
              LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -2324,11 +2442,16 @@ export function createPgV1ClosurePersistencePort(
             const makerId = String(r["maker_user_id"]);
             const docMakerId = r["doc_maker_user_id"] ? String(r["doc_maker_user_id"]) : null;
             const docIsPending = Boolean(r["doc_is_pending"]);
+            const priorApproversRaw = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApprovers = priorApproversRaw.map((x) => ({ step_order: Number(x["step_order"]), user_id: String(x["user_id"] ?? ""), name: String(x["name"] ?? ""), status: String(x["status"] ?? "") }));
+            const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const canDecide =
               effStatus === "pending" &&
               docIsPending &&
               makerId !== ctx.actor.user_id &&
-              docMakerId !== ctx.actor.user_id;
+              docMakerId !== ctx.actor.user_id &&
+              (requiredRole === null || requiredRole === ctx.actor.role_code) &&
+              !priorApprovers.some((x) => String(x["user_id"] ?? "") === ctx.actor.user_id);
             return {
               id: String(r["id"]),
               source: String(r["source"]) as ApprovalInboxItem["source"],
@@ -2353,6 +2476,12 @@ export function createPgV1ClosurePersistencePort(
               can_current_actor_decide: canDecide,
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
+              workflow_id: r["workflow_id"] ? String(r["workflow_id"]) : null,
+              chain_id: r["chain_id"] ? String(r["chain_id"]) : null,
+              step_order: r["step_order"] === null || r["step_order"] === undefined ? undefined : Number(r["step_order"]),
+              total_steps: r["total_steps"] === null || r["total_steps"] === undefined ? undefined : Number(r["total_steps"]),
+              required_role_code: requiredRole as ApprovalInboxItem["required_role_code"],
+              prior_approvers: priorApprovers,
             };
           });
 
@@ -2376,8 +2505,16 @@ export function createPgV1ClosurePersistencePort(
           const res = await tx.query<Record<string, unknown>>(
             `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
                     COALESCE(mp.display_name, 'Maker') AS maker_name,
+                    ai.workflow_id, ai.chain_id, ai.step_order, ai.total_steps, ai.required_role_code,
                     ai.checker_user_id, cp.display_name AS checker_name,
-                    ai.status, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
+                    ai.status, ai.decision_note, ai.created_at_utc, ai.decided_at_utc,
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('step_order', pai.step_order, 'user_id', pai.checker_user_id,
+                        'name', pp.display_name, 'status', pai.status) ORDER BY pai.step_order)
+                      FROM public.approval_instances pai
+                      LEFT JOIN public.principals pp ON pp.id = pai.checker_user_id
+                      WHERE pai.accounting_entity_id = ai.accounting_entity_id AND pai.chain_id = ai.chain_id AND pai.status = 'approved' AND pai.step_order < ai.step_order
+                    ), '[]'::jsonb) AS prior_approvers
              FROM public.approval_instances ai
              LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
              LEFT JOIN public.principals cp ON cp.id = ai.checker_user_id
@@ -2400,6 +2537,9 @@ export function createPgV1ClosurePersistencePort(
               snap?.workflowStatus ?? null
             );
             const makerId = String(r["maker_user_id"]);
+            const priorApproversRaw = Array.isArray(r["prior_approvers"]) ? r["prior_approvers"] as Array<Record<string, unknown>> : [];
+            const priorApprovers = priorApproversRaw.map((x) => ({ step_order: Number(x["step_order"]), user_id: String(x["user_id"] ?? ""), name: String(x["name"] ?? ""), status: String(x["status"] ?? "") }));
+            const requiredRole = r["required_role_code"] ? String(r["required_role_code"]) : null;
             const docPending = snap ? isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus) : false;
             return {
               id: String(r["id"]),
@@ -2426,9 +2566,17 @@ export function createPgV1ClosurePersistencePort(
                 effStatus === "pending" &&
                 docPending &&
                 makerId !== ctx.actor.user_id &&
-                snap?.makerUserId !== ctx.actor.user_id,
+                snap?.makerUserId !== ctx.actor.user_id &&
+                (requiredRole === null || requiredRole === ctx.actor.role_code) &&
+                !priorApprovers.some((x) => String(x["user_id"] ?? "") === ctx.actor.user_id),
               supports_reject: supportsNativeApprovalReject(docType),
               reject_block_reason: getApprovalRejectBlockReason(docType),
+              workflow_id: r["workflow_id"] ? String(r["workflow_id"]) : null,
+              chain_id: r["chain_id"] ? String(r["chain_id"]) : null,
+              step_order: Number(r["step_order"] ?? 1),
+              total_steps: Number(r["total_steps"] ?? 1),
+              required_role_code: r["required_role_code"] ? String(r["required_role_code"]) as "owner" | "admin" : null,
+              prior_approvers: priorApprovers,
             };
           }
 
@@ -2438,6 +2586,22 @@ export function createPgV1ClosurePersistencePort(
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
           }
           const { docType, entityTable, snap } = found;
+          const featureFlag = await tx.query<{enabled:boolean}>(`SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled FROM public.accounting_entities WHERE id=$1`,[aeId]);
+          if(featureFlag.rows[0]?.enabled){
+            let baseAmount=snap.amountMinor;
+            if(baseAmount!==null&&snap.currencyCode!==null){
+              const base=await tx.query<{base_currency_code:string|null}>(`SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`,[aeId]);
+              if(base.rows[0]?.base_currency_code&&base.rows[0].base_currency_code!==snap.currencyCode){
+                const rateTable=docType==="supplier_invoice"?"supplier_invoices":docType==="supplier_payment"?"payments":docType==="expense_claim"?"expenses":null;
+                if(!rateTable)throw new MizanApiError("CONFLICT","Cannot safely convert document amount to entity base currency.",{conflict_reason:"M50_BASE_CURRENCY_CONVERSION_REQUIRED"});
+                const converted=await tx.query<{base_minor:string|null}>(`SELECT round($3::numeric*exchange_rate)::bigint::text AS base_minor FROM public.${rateTable} WHERE accounting_entity_id=$1 AND id=$2::uuid`,[aeId,approvalId,baseAmount]);
+                baseAmount=converted.rows[0]?.base_minor??null;
+                if(baseAmount===null)throw new MizanApiError("CONFLICT","Base-currency snapshot is unavailable.",{conflict_reason:"M50_BASE_CURRENCY_CONVERSION_REQUIRED"});
+              }
+            }
+            const matching=await tx.query(`SELECT 1 FROM public.approval_workflows WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true AND min_amount_minor<=public.fn_m50_approval_amount($2,$3::numeric) LIMIT 1`,[aeId,docType,baseAmount]);
+            if(matching.rows.length)throw new MizanApiError("CONFLICT","An active multi-stage workflow matches this document; submit it to the approvals inbox before deciding.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
+          }
           const docPending = isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus);
           const effStatus = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
           return {
@@ -2477,6 +2641,7 @@ export function createPgV1ClosurePersistencePort(
       const entityTable = mapApprovalDocumentTypeToTable(payload.document_type);
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
@@ -2505,6 +2670,56 @@ export function createPgV1ClosurePersistencePort(
             );
           }
 
+          const featureFlag = await tx.query<{ enabled: boolean }>(
+            `SELECT COALESCE((feature_flags->>'approval_workflows_enabled')::boolean, true) AS enabled
+             FROM public.accounting_entities WHERE id=$1`, [aeId]);
+          let snapshotBaseAmount: string | null = snap.amountMinor;
+          if (snapshotBaseAmount !== null && snap.currencyCode !== null) {
+            const base = await tx.query<{ base_currency_code: string | null }>(
+              `SELECT base_currency_code FROM public.accounting_entities WHERE id=$1`, [aeId]);
+            const baseCurrency = base.rows[0]?.base_currency_code ?? null;
+            if (baseCurrency && baseCurrency !== snap.currencyCode) {
+              const rateTable = payload.document_type === "supplier_invoice" ? "supplier_invoices"
+                : payload.document_type === "supplier_payment" ? "payments"
+                : payload.document_type === "expense_claim" ? "expenses" : null;
+              if (rateTable) {
+                const converted = await tx.query<{ base_minor: string | null }>(
+                  `SELECT round($3::numeric * exchange_rate)::bigint::text AS base_minor
+                   FROM public.${rateTable} WHERE accounting_entity_id=$1 AND id=$2::uuid`,
+                  [aeId, payload.document_id, snap.amountMinor]);
+                snapshotBaseAmount = converted.rows[0]?.base_minor ?? null;
+              } else snapshotBaseAmount = null;
+            }
+          }
+          if (!featureFlag.rows[0]?.enabled) snapshotBaseAmount = null;
+          const selectedWorkflow = featureFlag.rows[0]?.enabled
+            ? await tx.query<{ id: string }>(
+                `SELECT id FROM public.approval_workflows
+                 WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
+                   AND min_amount_minor <= public.fn_m50_approval_amount($2,$3::numeric)
+                 ORDER BY min_amount_minor DESC LIMIT 1`,
+                [aeId, payload.document_type, snapshotBaseAmount])
+            : { rows: [] as { id: string }[] };
+          const workflowId = selectedWorkflow.rows[0]?.id ?? null;
+          const workflowSteps = workflowId
+            ? await tx.query<{ required_role_code: string }>(
+                `SELECT required_role_code FROM public.approval_steps
+                 WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid ORDER BY step_order`,
+                [aeId, workflowId])
+            : { rows: [] as { required_role_code: string }[] };
+          if (workflowId && workflowSteps.rows.length === 0) {
+            throw new MizanApiError("CONFLICT", "Active approval workflow has no stages.", { conflict_reason: "WORKFLOW_STEPS_REQUIRED" });
+          }
+          const chainId = workflowId ? randomUUID() : null;
+          const totalSteps = workflowId ? workflowSteps.rows.length : 1;
+          const requiredRoleCode = workflowId ? workflowSteps.rows[0]!.required_role_code : null;
+          // D7: a chain pinned to an older document version is retired so this submission restarts at stage one.
+          await tx.query(
+            `UPDATE public.approval_instances SET status='expired', decided_at_utc=$5::timestamptz
+             WHERE accounting_entity_id=$1 AND entity_table=$2 AND entity_id=$3::uuid AND status='pending'
+               AND workflow_id IS NOT NULL AND snapshot_document_version IS DISTINCT FROM $4::bigint`,
+            [aeId, entityTable, payload.document_id, snap.version, nowUtcIso]
+          );
           const dupRes = await tx.query<{ id: string }>(
             `SELECT id FROM public.approval_instances
              WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid AND status = 'pending'
@@ -2519,10 +2734,13 @@ export function createPgV1ClosurePersistencePort(
 
           const ins = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.approval_instances (
-               accounting_entity_id, entity_table, entity_id, maker_user_id, status, decision_note, created_at_utc
-             ) VALUES ($1,$2,$3::uuid,$4::uuid,'pending',$5,$6::timestamptz)
+               accounting_entity_id, entity_table, entity_id, maker_user_id, status, decision_note, created_at_utc,
+               workflow_id, chain_id, step_order, total_steps, required_role_code,
+               snapshot_amount_base_minor, snapshot_document_version, version
+             ) VALUES ($1,$2,$3::uuid,$4::uuid,'pending',$5,$6::timestamptz,$7::uuid,$8::uuid,1,$9,$10,$11::bigint,$12::bigint,1)
              RETURNING id`,
-            [aeId, entityTable, payload.document_id, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
+            [aeId, entityTable, payload.document_id, ctx.actor.user_id, payload.note ?? null, nowUtcIso,
+              workflowId, chainId, totalSteps, requiredRoleCode, snapshotBaseAmount, snap.version]
           );
           const id = String(ins.rows[0]!["id"]);
           await appendAuditInTx(tx, {
@@ -2562,6 +2780,12 @@ export function createPgV1ClosurePersistencePort(
             can_current_actor_decide: false,
             supports_reject: supportsNativeApprovalReject(payload.document_type),
             reject_block_reason: getApprovalRejectBlockReason(payload.document_type),
+            workflow_id: workflowId,
+            chain_id: chainId,
+            step_order: 1,
+            total_steps: totalSteps,
+            required_role_code: requiredRoleCode as ApprovalInboxItem["required_role_code"],
+            prior_approvers: [],
           };
           const body = {
             ok: true,
@@ -2597,6 +2821,7 @@ export function createPgV1ClosurePersistencePort(
         snap: NonNullable<Awaited<ReturnType<typeof loadDocumentSnapshotInTx>>>
       ): Promise<boolean> => {
         const subReqHash = computeSubReqHash(docType, docId);
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${subIdemKey}`]);
         const subReplay = await lookupIdemInTx(tx, aeId, subIdemKey, subReqHash, ctx.actor.user_id);
         if (!subReplay) return false;
         const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
@@ -2614,12 +2839,13 @@ export function createPgV1ClosurePersistencePort(
         // Step 1: Pre-check idempotency + acquire locks in strict canonical global order:
         // pg_advisory_xact_lock(aeId, entityTable, docId) -> approval_instances FOR UPDATE -> source_document FOR UPDATE
         const pre = await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return { replay };
 
           // Unlocked lightweight read to discover immutable (entity_table, entity_id) BEFORE taking any row lock
-          const metaRes = await tx.query<{ id: string; entity_table: string; entity_id: string }>(
-            `SELECT id, entity_table, entity_id
+          const metaRes = await tx.query<{ id: string; entity_table: string; entity_id: string; workflow_id: string | null; chain_id: string | null; step_order: number; total_steps: number; required_role_code: string | null }>(
+            `SELECT id, entity_table, entity_id, workflow_id, chain_id, step_order, total_steps, required_role_code
              FROM public.approval_instances
              WHERE accounting_entity_id = $1 AND id = $2`,
             [aeId, approvalId]
@@ -2640,7 +2866,8 @@ export function createPgV1ClosurePersistencePort(
 
             // Lock #2: approval_instances row lock
             const res = await tx.query<Record<string, unknown>>(
-              `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
+              `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id, ai.workflow_id, ai.chain_id,
+                      ai.step_order, ai.total_steps, ai.required_role_code, ai.snapshot_amount_base_minor, ai.snapshot_document_version,
                       COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status,
                       ai.checker_user_id, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
                FROM public.approval_instances ai
@@ -2654,6 +2881,15 @@ export function createPgV1ClosurePersistencePort(
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
             }
             const makerUserId = String(row["maker_user_id"]);
+            const workflowId = row["workflow_id"] ? String(row["workflow_id"]) : null;
+            const chainId = row["chain_id"] ? String(row["chain_id"]) : null;
+            const stepOrder = Number(row["step_order"] ?? 1);
+            const totalSteps = Number(row["total_steps"] ?? 1);
+            const requiredRoleCode = row["required_role_code"] ? String(row["required_role_code"]) : null;
+            const snapshotAmountBaseMinor = row["snapshot_amount_base_minor"] === null ? null : String(row["snapshot_amount_base_minor"]);
+            const snapshotDocumentVersion = row["snapshot_document_version"] === null ? null : Number(row["snapshot_document_version"]);
+            const isWorkflowIntermediate = Boolean(workflowId && payload.decision === "approve" && stepOrder < totalSteps);
+
 
             // Lock #3: source document row lock
             const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId, true);
@@ -2684,7 +2920,7 @@ export function createPgV1ClosurePersistencePort(
                   entityTable,
                   makerUserId,
                   makerName: String(row["maker_name"]),
-                  snap,
+                  snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
                 };
               }
               throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
@@ -2711,7 +2947,7 @@ export function createPgV1ClosurePersistencePort(
                   entityTable,
                   makerUserId,
                   makerName: String(row["maker_name"]),
-                  snap,
+                  snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
                 };
               }
               const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
@@ -2740,6 +2976,25 @@ export function createPgV1ClosurePersistencePort(
                 conflict_reason: "SELF_APPROVAL_FORBIDDEN",
               });
             }
+            if (workflowId) {
+              if (requiredRoleCode !== ctx.actor.role_code) {
+                throw new MizanApiError("CONFLICT", "Actor role does not match the required role for this approval stage.", { conflict_reason: "APPROVAL_STAGE_ROLE_MISMATCH" });
+              }
+              if (snapshotDocumentVersion !== null && snap.version !== snapshotDocumentVersion) {
+                throw new MizanApiError("CONFLICT", "Document changed after this approval chain started; restart from stage one.", { conflict_reason: "APPROVAL_DOCUMENT_SNAPSHOT_STALE" });
+              }
+              const prior = await tx.query<{ checker_user_id: string | null; step_order: number }>(
+                `SELECT checker_user_id, step_order FROM public.approval_instances
+                 WHERE accounting_entity_id=$1 AND chain_id=$2::uuid AND status='approved' ORDER BY step_order`,
+                [aeId, chainId]
+              );
+              if (prior.rows.some((x) => x.checker_user_id === ctx.actor.user_id)) {
+                throw new MizanApiError("CONFLICT", "Each workflow stage requires a different approver.", { conflict_reason: "APPROVER_ALREADY_USED_IN_CHAIN" });
+              }
+              if (payload.decision === "approve" && prior.rows.filter((x) => Number(x.step_order) < stepOrder).length !== stepOrder - 1) {
+                throw new MizanApiError("CONFLICT", "Previous workflow stages are not all approved.", { conflict_reason: "APPROVAL_PREVIOUS_STAGES_INCOMPLETE" });
+              }
+            }
             if (payload.decision === "reject" && !supportsNativeApprovalReject(docType)) {
               throw new MizanApiError(
                 "CONFLICT",
@@ -2762,7 +3017,7 @@ export function createPgV1ClosurePersistencePort(
               entityTable,
               makerUserId,
               makerName: String(row["maker_name"]),
-              snap,
+              snap, workflowId, chainId, stepOrder, totalSteps, requiredRoleCode, snapshotAmountBaseMinor, snapshotDocumentVersion, isWorkflowIntermediate,
             };
           }
 
@@ -2832,7 +3087,8 @@ export function createPgV1ClosurePersistencePort(
                 entityTable: located.entityTable,
                 makerUserId: lockedSnap.makerUserId,
                 makerName: lockedSnap.makerName,
-                snap: lockedSnap,
+                snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+                requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
               };
             }
             const reconciled = reconcileApprovalStatus(
@@ -2888,14 +3144,18 @@ export function createPgV1ClosurePersistencePort(
             entityTable: located.entityTable,
             makerUserId: lockedSnap.makerUserId,
             makerName: lockedSnap.makerName,
-            snap: lockedSnap,
+            snap: lockedSnap, workflowId: null, chainId: null, stepOrder: 1, totalSteps: 1,
+            requiredRoleCode: null, snapshotAmountBaseMinor: null, snapshotDocumentVersion: null, isWorkflowIntermediate: false,
           };
         });
 
         if (pre.replay) return pre.replay;
+        const finalizationCtx = pre.workflowId && pre.chainId && !pre.isWorkflowIntermediate
+          ? { ...ctx, m50Finalization: { workflowId: pre.workflowId, chainId: pre.chainId, stepOrder: pre.stepOrder, totalSteps: pre.totalSteps, documentType: pre.docType, documentId: pre.docId, rejection: payload.decision === "reject", decisionNote: payload.note ?? null, decidedAtUtc: nowUtcIso } satisfies M50FinalizationMarker }
+          : ctx;
 
         // Step 2: Execute authoritative native domain service ONLY when not recovering a previously committed Step 2
-        if (!pre.recoverOnly) {
+        if (!pre.recoverOnly && !pre.isWorkflowIntermediate) {
           const subReqHash = computeSubReqHash(pre.docType, pre.docId);
           const expectedVersion = payload.expected_version ?? pre.snap.version ?? 1;
 
@@ -2903,7 +3163,7 @@ export function createPgV1ClosurePersistencePort(
             switch (pre.docType) {
               case "supplier_invoice":
                 await deps.p2p.approveSupplierInvoice({
-                  ctx,
+                  ctx: finalizationCtx,
                   invoiceId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2916,7 +3176,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "supplier_payment":
                 await deps.p2p.approveSupplierPayment({
-                  ctx,
+                  ctx: finalizationCtx,
                   paymentId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2929,7 +3189,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "stock_transfer":
                 await deps.p2p.approveStockTransfer({
-                  ctx,
+                  ctx: finalizationCtx,
                   transferId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2942,7 +3202,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "expense_claim":
                 await deps.batch3.transitionExpenseClaim({
-                  ctx,
+                  ctx: finalizationCtx,
                   expenseId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2955,7 +3215,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "depreciation_run":
                 await deps.batch3.transitionDepreciationRun({
-                  ctx,
+                  ctx: finalizationCtx,
                   runId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2968,7 +3228,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "fx_revaluation":
                 await deps.batch3.transitionFxRevaluationBatch({
-                  ctx,
+                  ctx: finalizationCtx,
                   batchId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2981,7 +3241,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "remittance_change_request":
                 await deps.p2p.reviewRemittanceChange({
-                  ctx,
+                  ctx: finalizationCtx,
                   requestId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -2993,7 +3253,7 @@ export function createPgV1ClosurePersistencePort(
                 break;
               case "exchange_rate_proposal":
                 await deps.batch3.reviewExchangeRateProposal({
-                  ctx,
+                  ctx: finalizationCtx,
                   proposalId: pre.docId,
                   commandId: randomUUID(),
                   idempotencyKey: subIdemKey,
@@ -3008,7 +3268,7 @@ export function createPgV1ClosurePersistencePort(
             // Rejections delegated strictly to native domain services (pre-check already blocked unsupported types with 409)
             if (pre.docType === "expense_claim") {
               await deps.batch3.transitionExpenseClaim({
-                ctx,
+                ctx: finalizationCtx,
                 expenseId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
@@ -3020,7 +3280,7 @@ export function createPgV1ClosurePersistencePort(
               });
             } else if (pre.docType === "remittance_change_request") {
               await deps.p2p.reviewRemittanceChange({
-                ctx,
+                ctx: finalizationCtx,
                 requestId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
@@ -3031,7 +3291,7 @@ export function createPgV1ClosurePersistencePort(
               });
             } else if (pre.docType === "exchange_rate_proposal") {
               await deps.batch3.reviewExchangeRateProposal({
-                ctx,
+                ctx: finalizationCtx,
                 proposalId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
@@ -3052,12 +3312,13 @@ export function createPgV1ClosurePersistencePort(
 
         // Step 3: Idempotently finalize approval_instances + audit + idempotency reconciled against live source document
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`m50:idem:${aeId}:${idempotencyKey}`]);
           await acquireApprovalLockInTx(tx, aeId, pre.entityTable, pre.docId);
           const alreadyCommitted = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (alreadyCommitted) return alreadyCommitted;
 
           const updatedSnap = await loadDocumentSnapshotInTx(tx, aeId, pre.docType, pre.docId, false);
-          const finalStatus = reconcileApprovalStatus(
+          const finalStatus = pre.isWorkflowIntermediate ? "approved" : reconcileApprovalStatus(
             pre.docType,
             intendedStatus,
             updatedSnap?.docStatus ?? null,
@@ -3157,6 +3418,24 @@ export function createPgV1ClosurePersistencePort(
             }
           }
 
+          if (pre.isWorkflowIntermediate) {
+            const next = await tx.query<{ required_role_code: string }>(
+              `SELECT required_role_code FROM public.approval_steps
+               WHERE accounting_entity_id=$1 AND workflow_id=$2::uuid AND step_order=$3`,
+              [aeId, pre.workflowId, pre.stepOrder + 1]
+            );
+            if (!next.rows[0]) throw new MizanApiError("CONFLICT", "Next approval stage is missing.", { conflict_reason: "APPROVAL_NEXT_STAGE_MISSING" });
+            await tx.query(
+              `INSERT INTO public.approval_instances(
+                accounting_entity_id,entity_table,entity_id,maker_user_id,status,created_at_utc,
+                workflow_id,chain_id,step_order,total_steps,required_role_code,
+                snapshot_amount_base_minor,snapshot_document_version,version)
+               VALUES($1,$2,$3::uuid,$4::uuid,'pending',$5::timestamptz,$6::uuid,$7::uuid,$8,$9,$10,$11::bigint,$12::bigint,1)`,
+              [aeId,pre.entityTable,pre.docId,pre.makerUserId,pre.createdAtUtc,pre.workflowId,pre.chainId,
+                pre.stepOrder+1,pre.totalSteps,next.rows[0].required_role_code,pre.snapshotAmountBaseMinor,pre.snapshotDocumentVersion]
+            );
+          }
+
           const auditAction = `approval.${finalStatus}`;
           const existingAudit = await tx.query(
             `SELECT 1 FROM public.audit_logs
@@ -3207,6 +3486,12 @@ export function createPgV1ClosurePersistencePort(
             can_current_actor_decide: false,
             supports_reject: supportsNativeApprovalReject(pre.docType),
             reject_block_reason: getApprovalRejectBlockReason(pre.docType),
+            workflow_id: pre.workflowId,
+            chain_id: pre.chainId,
+            step_order: pre.stepOrder,
+            total_steps: pre.totalSteps,
+            required_role_code: pre.requiredRoleCode as ApprovalInboxItem["required_role_code"],
+            prior_approvers: [],
           };
           const body = {
             ok: true,

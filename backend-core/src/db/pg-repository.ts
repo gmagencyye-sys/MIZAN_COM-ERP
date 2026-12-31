@@ -1,3 +1,4 @@
+import "./pg-types.js";
 import { bindIdentity } from "../security/identity-context.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
