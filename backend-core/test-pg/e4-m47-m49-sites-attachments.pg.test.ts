@@ -914,31 +914,125 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       // 3) Different key during active lease -> 409 ATTACHMENT_PURGE_IN_PROGRESS
       const diffKeyActive = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "owner-token", { immediate: true }, 3, "m49-idem-k2");
       assert.equal(diffKeyActive.status, 409);
-      // Old/wrong token rejected by fn_m49_reclaim_attachment_with_token
+      // Old/wrong token & superseded token1 rejected by fn_m49_reclaim_attachment_with_token; token2 succeeds once
+      const t1Row = await db.adminExec.query<{ purge_token: string }>(
+        `SELECT purge_token::text AS purge_token FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att3Id]
+      );
+      const token1 = t1Row.rows[0]!.purge_token;
       await assert.rejects(
         () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
-          await tx.query("SELECT set_config('app.principal_id', $1, true)", [w.owner]);
           await tx.query("SELECT public.fn_m49_reclaim_attachment_with_token($1::uuid, $2::uuid)", [att3Id, randomUUID()]);
-        }),
+        }, w.owner),
         /ATTACHMENT_PURGE_LEASE_MISMATCH/
       );
       // RBAC: operator cannot resume (403); cross-tenant ownerB cannot resume (404)
       assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3)).status, 403);
       assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "ownerb-token", { immediate: true }, 3)).status, 404);
 
-      // Expire lease -> another active admin in same entity resumes and succeeds
+      // Expire lease, take over with token2 (crash after removeFile), prove token1 is rejected and token2 succeeds once
       await db.adminExec.query(
         `UPDATE public.document_attachments SET purge_lease_expires_at_utc = now() - interval '5 seconds' WHERE accounting_entity_id=$1 AND id=$2`,
         [w.aeA, att3Id]
       );
+      await assert.rejects(
+        () => m49Port.purgeAttachment({
+          ctx: {
+            actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+            workspaceId: w.wsA,
+            entity: {
+              accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
+              legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
+              site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+            },
+            firebaseUid: "fb-owner",
+          },
+          requestId: "req-idem-token2",
+          idempotencyKey: "m49-idem-token2",
+          requestHash: "hash-token2",
+          attachmentId: att3Id,
+          expectedVersion: 3,
+          immediate: true,
+          removeFile: async (k: string) => { await storage.deleteObject(k); },
+          afterRemoveFile: async () => { throw new Error("STOP_AFTER_RM_TOKEN2"); },
+        }),
+        /STOP_AFTER_RM_TOKEN2/
+      );
+      const t2Row = await db.adminExec.query<{ purge_token: string }>(
+        `SELECT purge_token::text AS purge_token FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att3Id]
+      );
+      const token2 = t2Row.rows[0]!.purge_token;
+      assert.notEqual(token2, token1);
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+          await tx.query("SELECT public.fn_m49_reclaim_attachment_with_token($1::uuid, $2::uuid)", [att3Id, token1]);
+        }, w.owner),
+        /ATTACHMENT_PURGE_LEASE_MISMATCH/
+      );
+      const reclaimedWithToken2 = await withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+        const r = await tx.query<{ released: string }>(
+          "SELECT public.fn_m49_reclaim_attachment_with_token($1::uuid, $2::uuid)::text AS released",
+          [att3Id, token2]
+        );
+        return r.rows[0]!.released;
+      }, w.owner);
+      assert.equal(reclaimedWithToken2, String(PDF.length));
+
+      // Requester loses admin/owner role after TX1 -> same user gets 403 on resume; another owner resumes and is audited
+      const up4Res = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=role-revoke.pdf`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up4-idem" },
+        body: PDF,
+      });
+      assert.equal(up4Res.status, 201);
+      const att4Id = ((await up4Res.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+      assert.equal((await command(app, "POST", `${base}/${att4Id}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
       await db.adminExec.query(
         `UPDATE public.accounting_entity_memberships SET role_code = 'admin' WHERE accounting_entity_id=$1 AND principal_id=$2`,
         [w.aeA, w.operator]
       );
       try {
-        const adminResume = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3, "m49-idem-admin-resume");
-        assert.equal(adminResume.status, 200);
-        assert.equal((adminResume.json.data!["attachment"] as { status: string }).status, "purged");
+        await assert.rejects(
+          () => m49Port.purgeAttachment({
+            ctx: {
+              actor: { user_id: w.operator, username: "m47_operator", display_name: "m47_operator", role_code: "admin" },
+              workspaceId: w.wsA,
+              entity: {
+                accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
+                legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
+                site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+              },
+              firebaseUid: "fb-operator",
+            },
+            requestId: "req-role-revoke-1",
+            idempotencyKey: "m49-role-rev-1",
+            requestHash: "hash-role-rev-1",
+            attachmentId: att4Id,
+            expectedVersion: 2,
+            immediate: true,
+            removeFile: async () => {},
+            afterTx1: async () => { throw new Error("STOP_ROLE_REVOKE"); },
+          }),
+          /STOP_ROLE_REVOKE/
+        );
+        await db.adminExec.query(
+          `UPDATE public.accounting_entity_memberships SET role_code = 'viewer' WHERE accounting_entity_id=$1 AND principal_id=$2`,
+          [w.aeA, w.operator]
+        );
+        assert.equal((await command(app, "POST", `${base}/${att4Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3)).status, 403);
+        await db.adminExec.query(
+          `UPDATE public.document_attachments SET purge_lease_expires_at_utc = now() - interval '5 seconds' WHERE accounting_entity_id=$1 AND id=$2`,
+          [w.aeA, att4Id]
+        );
+        const ownerResume = await command(app, "POST", `${base}/${att4Id}/purge`, w.aeA, "owner-token", { immediate: true }, 3, "m49-owner-resume-4");
+        assert.equal(ownerResume.status, 200);
+        assert.equal((ownerResume.json.data!["attachment"] as { status: string }).status, "purged");
+        const resumeAudit = await db.adminExec.query<{ actor_user_id: string }>(
+          `SELECT actor_user_id FROM public.audit_logs WHERE accounting_entity_id=$1 AND entity_id=$2 AND action='attachment.purge_resumed'`,
+          [w.aeA, att4Id]
+        );
+        assert.equal(resumeAudit.rows[0]?.actor_user_id, w.owner);
       } finally {
         await db.adminExec.query(
           `UPDATE public.accounting_entity_memberships SET role_code = 'operator' WHERE accounting_entity_id=$1 AND principal_id=$2`,
@@ -970,51 +1064,86 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         await c1.connect();
         await c2.connect();
         try {
-          // 1) Operational site_id assignment vs deactivateSite (direction A: deactivate commits first -> assignment rejects SITE_INACTIVE)
-          const raceSiteId = randomUUID();
-          await db.adminExec.query(
-            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
-             VALUES ($1,$2,'RACE-01','Race Site',false,true,1)`,
-            [raceSiteId, w.aeA]
-          );
-          await c1.query("BEGIN");
-          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-          await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
-          await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, raceSiteId]);
+          await db.adminExec.query(`UPDATE public.entity_quotas SET max_sites = 50 WHERE accounting_entity_id = $1`, [w.aeA]);
+          for (let iter = 0; iter < 5; iter += 1) {
+            // 1) Operational site_id assignment vs deactivateSite (direction A: deactivate commits first -> assignment rejects SITE_INACTIVE, 0 40P01)
+            const raceSiteId = randomUUID();
+            await db.adminExec.query(
+              `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+               VALUES ($1,$2,$3,'Race Site',false,true,1)`,
+              [raceSiteId, w.aeA, `RACE-${iter}`]
+            );
+            await c1.query("BEGIN");
+            await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+            await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, raceSiteId]);
 
-          await c2.query("BEGIN");
-          await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-          const p2 = c2.query(
-            `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
-             VALUES ($1,$2,$3,'WH-RACE','WH Race','active',false,1,$4,'Owner',$4,'Owner')`,
-            [randomUUID(), w.aeA, raceSiteId, w.owner]
-          );
-          await c1.query("COMMIT");
-          await assert.rejects(() => p2, /SITE_INACTIVE/);
-          await c2.query("ROLLBACK");
+            await c2.query("BEGIN");
+            await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            const p2 = c2.query(
+              `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+               VALUES ($1,$2,$3,$4,'WH Race','active',false,1,$5,'Owner',$5,'Owner')`,
+              [randomUUID(), w.aeA, raceSiteId, `WH-RACE-${iter}`, w.owner]
+            );
+            await c1.query("COMMIT");
+            await assert.rejects(() => p2, /SITE_INACTIVE/);
+            await c2.query("ROLLBACK");
 
-          // 2) createSite(parent) vs deactivateSite(parent): deactivate commits first -> createSite rejects SITE_PARENT_INACTIVE (0 40P01)
-          const parentRaceId = randomUUID();
-          await db.adminExec.query(
-            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
-             VALUES ($1,$2,'PRACE-01','Parent Race',false,true,1)`,
-            [parentRaceId, w.aeA]
-          );
-          await c1.query("BEGIN");
-          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-          await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
-          await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, parentRaceId]);
+            // 2) createSite(parent) vs deactivateSite(parent): deactivate commits first -> createSite rejects SITE_PARENT_INACTIVE (0 40P01)
+            const parentRaceId = randomUUID();
+            await db.adminExec.query(
+              `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+               VALUES ($1,$2,$3,'Parent Race',false,true,1)`,
+              [parentRaceId, w.aeA, `PRACE-${iter}`]
+            );
+            await c1.query("BEGIN");
+            await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+            await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, parentRaceId]);
 
-          await c2.query("BEGIN");
-          await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-          const childInsert = c2.query(
-            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active, version)
-             VALUES ($1,$2,'CRACE-01','Child Race',$3,false,true,1)`,
-            [randomUUID(), w.aeA, parentRaceId]
-          );
-          await c1.query("COMMIT");
-          await assert.rejects(() => childInsert, /SITE_PARENT_INACTIVE/);
-          await c2.query("ROLLBACK");
+            await c2.query("BEGIN");
+            await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            const childInsert = c2.query(
+              `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active, version)
+               VALUES ($1,$2,$3,'Child Race',$4,false,true,1)`,
+              [randomUUID(), w.aeA, `CRACE-${iter}`, parentRaceId]
+            );
+            await c1.query("COMMIT");
+            await assert.rejects(() => childInsert, /SITE_PARENT_INACTIVE/);
+            await c2.query("ROLLBACK");
+
+            // Reverse direction 1: assignment commits first -> deactivateSite rejects 409 SITE_IN_USE (0 40P01)
+            const raceSiteRevId = randomUUID();
+            await db.adminExec.query(
+              `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+               VALUES ($1,$2,$3,'Race Rev',false,true,1)`,
+              [raceSiteRevId, w.aeA, `RACE-REV-${iter}`]
+            );
+            await c1.query("BEGIN");
+            await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await c1.query(
+              `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+               VALUES ($1,$2,$3,$4,'WH Race Rev','active',false,1,$5,'Owner',$5,'Owner')`,
+              [randomUUID(), w.aeA, raceSiteRevId, `WH-RREV-${iter}`, w.owner]
+            );
+            await c1.query("COMMIT");
+            const deactRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${raceSiteRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
+            assert.equal(deactRev.status, 409);
+
+            // Reverse direction 2: child createSite commits first -> parent deactivateSite rejects 409 (0 40P01)
+            const parentRevId = randomUUID();
+            await db.adminExec.query(
+              `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+               VALUES ($1,$2,$3,'Parent Rev',false,true,1)`,
+              [parentRevId, w.aeA, `PREV-${iter}`]
+            );
+            const childRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites`, w.aeA, "owner-token", {
+              code: `CREV-${iter}`, display_name: "Child Rev", parent_site_id: parentRevId, is_main: false,
+            });
+            assert.equal(childRev.status, 201);
+            const deactParentRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${parentRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
+            assert.equal(deactParentRev.status, 409);
+          }
 
           // 3) D2 race in both directions: TX1 before finalization AND finalization before TX1
           const d2RaceUp = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=d2race.pdf`, {
@@ -1043,38 +1172,6 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
           await c1.query("COMMIT");
           await assert.rejects(() => finalizeRace, /ATTACHMENT_PURGE_PENDING/);
           await c2.query("ROLLBACK");
-
-          // Reverse direction 1: assignment commits first -> deactivateSite rejects 409 SITE_IN_USE
-          const raceSiteRevId = randomUUID();
-          await db.adminExec.query(
-            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
-             VALUES ($1,$2,'RACE-REV','Race Rev',false,true,1)`,
-            [raceSiteRevId, w.aeA]
-          );
-          await c1.query("BEGIN");
-          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
-          await c1.query(
-            `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
-             VALUES ($1,$2,$3,'WH-RREV','WH Race Rev','active',false,1,$4,'Owner',$4,'Owner')`,
-            [randomUUID(), w.aeA, raceSiteRevId, w.owner]
-          );
-          await c1.query("COMMIT");
-          const deactRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${raceSiteRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
-          assert.equal(deactRev.status, 409);
-
-          // Reverse direction 2: child createSite commits first -> parent deactivateSite rejects 409
-          const parentRevId = randomUUID();
-          await db.adminExec.query(
-            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
-             VALUES ($1,$2,'PREV-01','Parent Rev',false,true,1)`,
-            [parentRevId, w.aeA]
-          );
-          const childRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites`, w.aeA, "owner-token", {
-            code: "CREV-01", display_name: "Child Rev", parent_site_id: parentRevId, is_main: false,
-          });
-          assert.equal(childRev.status, 201);
-          const deactParentRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${parentRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
-          assert.equal(deactParentRev.status, 409);
 
           // Reverse direction 3: finalization commits first -> TX1 purge rejects 409
           assert.equal((await command(app, "POST", `${base}/${d2RaceAttId}/purge/cancel`, w.aeA, "owner-token", {}, 3)).status, 200);

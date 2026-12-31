@@ -291,6 +291,7 @@ CREATE TRIGGER trg_m47_lock_site_tree_stmt
 CREATE OR REPLACE FUNCTION public.fn_m47_guard_site()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -339,6 +340,7 @@ $$;
 CREATE FUNCTION public.fn_m47_guard_active_site_assignment()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -370,6 +372,17 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+GRANT CREATE ON SCHEMA public TO mizan_owner;
+ALTER FUNCTION public.fn_m47_guard_site() OWNER TO mizan_owner;
+ALTER FUNCTION public.fn_m47_guard_active_site_assignment() OWNER TO mizan_owner;
+REVOKE CREATE ON SCHEMA public FROM mizan_owner;
+GRANT SELECT, UPDATE (id) ON public.sites TO mizan_owner;
+
+CREATE POLICY p_m47_site_guard_owner ON public.sites
+  FOR ALL TO mizan_owner
+  USING (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL)
+  WITH CHECK (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL);
 
 DO $m47_site_assignment_guards$
 DECLARE

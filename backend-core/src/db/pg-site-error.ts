@@ -11,7 +11,7 @@ export function mapSitePgError(err: unknown): MizanApiError | null {
 
   if (text.includes("SITE_PARENT_INACTIVE")) {
     return new MizanApiError("CONFLICT", "Parent site is inactive.", {
-      conflict_reason: "SITE_PARENT_INACTIVE",
+      conflict_reason: "SITE_INACTIVE",
     });
   }
   if (text.includes("SITE_INACTIVE")) {
@@ -22,7 +22,7 @@ export function mapSitePgError(err: unknown): MizanApiError | null {
   if (text.includes("SITE_PARENT_NOT_FOUND")) {
     return new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent site not found.", {
       resource_type: "site",
-      reason: "SITE_PARENT_NOT_FOUND",
+      reason: "SITE_NOT_FOUND",
     });
   }
   if (text.includes("SITE_NOT_FOUND")) {
