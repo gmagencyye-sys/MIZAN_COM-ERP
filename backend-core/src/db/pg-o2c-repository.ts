@@ -89,6 +89,8 @@ function pow10BigInt(scale: number): bigint {
   return acc;
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapO2cPgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   if (err instanceof AccountingConstraintError) throw err;
@@ -97,6 +99,9 @@ function mapO2cPgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throwMapped(siteErr);
 
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "";
@@ -1839,11 +1844,19 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
           const siteId = payload.site_id ?? ctx.entity.site_id;
           if (siteId) {
             const siteRes = await tx.query<{ is_active: boolean }>(
-              `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE`,
               [aeId, siteId]
             );
-            if (!siteRes.rows[0] || !siteRes.rows[0].is_active) {
-              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Branch/site not found or inactive in entity.");
+            if (!siteRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Branch/site not found in entity.", {
+                resource_type: "site",
+                reason: "SITE_NOT_FOUND",
+              });
+            }
+            if (!siteRes.rows[0].is_active) {
+              throw new MizanApiError("CONFLICT", "Referenced site is inactive.", {
+                conflict_reason: "SITE_INACTIVE",
+              });
             }
           }
           const whId = randomUUID();

@@ -27,6 +27,8 @@ function digestJson(obj: unknown): string {
   return createHash("sha256").update(JSON.stringify(obj), "utf8").digest("hex");
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapE2PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   const pgErr = err as { code?: string; message?: string };
@@ -34,6 +36,8 @@ function mapE2PgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throwMapped(siteErr);
   if (code === "23505") {
     throwMapped(
       new MizanApiError("CONFLICT", "A record with the same unique code or identifier already exists.", {

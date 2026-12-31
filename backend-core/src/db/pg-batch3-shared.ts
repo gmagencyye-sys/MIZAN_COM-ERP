@@ -56,6 +56,8 @@ export function divideRoundHalfAway(numerator: bigint, denominator: bigint): big
   return assertInt64Range(neg ? -rounded : rounded);
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 export function mapBatch3PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   if (err instanceof AccountingConstraintError || err instanceof MoneyOverflowError) throw err;
@@ -63,6 +65,9 @@ export function mapBatch3PgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throwMapped(siteErr);
 
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "";

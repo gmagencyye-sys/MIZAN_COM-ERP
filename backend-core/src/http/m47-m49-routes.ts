@@ -9,6 +9,7 @@ import {
   ArchiveAttachmentPayloadSchema,
   ATTACHMENT_TARGET_READ_PERMISSION,
   ATTACHMENT_TARGET_TABLES,
+  CancelAttachmentPurgePayloadSchema,
   CreateSitePayloadSchema,
   DeactivateSitePayloadSchema,
   PurgeAttachmentPayloadSchema,
@@ -159,14 +160,14 @@ export function registerSitesAttachmentsRoutes(deps: {
       tables = [table];
     }
     if (targetId && !UUID_REGEX.test(targetId)) throw invalid("query.target_id", "Invalid target_id.");
-    if (status && status !== "active" && status !== "archived" && status !== "purged") {
+    if (status && status !== "active" && status !== "archived" && status !== "purge_pending" && status !== "purged") {
       throw invalid("query.status", "Invalid status.");
     }
     const data = await port.listAttachments({
       ctx,
       readableTables: tables,
       ...(targetId ? { targetId } : {}),
-      ...(status ? { status: status as "active" | "archived" | "purged" } : {}),
+      ...(status ? { status: status as "active" | "archived" | "purge_pending" | "purged" } : {}),
     });
     return c.json({ ok: true, data, meta }, 200);
   });
@@ -271,5 +272,25 @@ export function registerSitesAttachmentsRoutes(deps: {
       removeFile: (key) => mediaStorage.deleteObject(key),
     });
     return c.json({ ok: true, data: result, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/attachments/:attachmentId/purge/cancel", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, port } = await auth(c, "attachment.delete");
+    if (ctx.actor.role_code !== "owner" && ctx.actor.role_code !== "admin") {
+      throw new MizanApiError("FORBIDDEN", "Only owner or admin can cancel attachment purges.", { required_action: "attachment.delete" });
+    }
+    const attachmentId = uuidParam(c, "attachmentId");
+    const path = `/api/v1/entities/${aeId}/attachments/${attachmentId}/purge/cancel`;
+    const cmd = await command(c, CancelAttachmentPurgePayloadSchema, "POST", path, aeId, true);
+    const attachment = await port.cancelAttachmentPurge({
+      ctx,
+      requestId: meta.request_id,
+      attachmentId,
+      idempotencyKey: cmd.idempotencyKey,
+      requestHash: cmd.requestHash,
+      expectedVersion: cmd.expectedVersion,
+    });
+    return c.json({ ok: true, data: { attachment }, meta }, 200);
   });
 }

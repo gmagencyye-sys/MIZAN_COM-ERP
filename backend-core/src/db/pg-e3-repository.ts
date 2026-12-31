@@ -104,6 +104,8 @@ function decryptM56Snapshot(aeId: string, ivB64: string, authTagB64: string, cip
   }
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapE3PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   const pgErr = err as { code?: string; message?: string };
@@ -111,6 +113,8 @@ function mapE3PgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throwMapped(siteErr);
   if (code === "23P01") {
     throwMapped(new MizanApiError("CONFLICT", "The selected booking resource is already reserved for part of this time range.", {
       conflict_reason: "BOOKING_SLOT_UNAVAILABLE",
@@ -1632,12 +1636,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             throw new MizanApiError("VALIDATION_FAILED", `POS session currency '${payload.currency_code}' must match cash account currency '${cashAcct.currency_code}'.`);
           }
           if (payload.site_id) {
-            const siteRes = await tx.query<{ id: string }>(
-              `SELECT id FROM public.sites WHERE accounting_entity_id = $1 AND id = $2`,
+            const siteRes = await tx.query<{ is_active: boolean }>(
+              `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE`,
               [aeId, payload.site_id]
             );
-            if (siteRes.rows.length === 0) {
-              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Site '${payload.site_id}' not found in this entity.`);
+            if (!siteRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Site '${payload.site_id}' not found in this entity.`, {
+                resource_type: "site",
+                reason: "SITE_NOT_FOUND",
+              });
+            }
+            if (!siteRes.rows[0].is_active) {
+              throw new MizanApiError("CONFLICT", "Referenced site is inactive.", {
+                conflict_reason: "SITE_INACTIVE",
+              });
             }
           }
 

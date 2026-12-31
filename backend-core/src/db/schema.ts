@@ -2129,6 +2129,7 @@ export const sites = pgTable(
     uniqueIndex("uq_sites_one_main_per_entity").on(t.accountingEntityId).where(sql`${t.isMain}`),
     check("chk_sites_parent_not_self", sql`${t.parentSiteId} IS NULL OR ${t.parentSiteId} <> ${t.id}`),
     check("chk_sites_main_is_active", sql`NOT ${t.isMain} OR ${t.isActive}`),
+    check("chk_sites_version_positive", sql`${t.version} >= 1`),
   ]
 );
 
@@ -2156,12 +2157,20 @@ export const documentAttachments = pgTable(
     purgedAtUtc: timestamp("purged_at_utc", { withTimezone: true }),
     purgedByUserId: uuid("purged_by_user_id").references(() => principals.id),
     quotaReclaimedAtUtc: timestamp("quota_reclaimed_at_utc", { withTimezone: true }),
+    purgeStage: text("purge_stage"),
+    purgeToken: uuid("purge_token"),
+    purgeLeaseExpiresAtUtc: timestamp("purge_lease_expires_at_utc", { withTimezone: true }),
+    purgeRequestedAtUtc: timestamp("purge_requested_at_utc", { withTimezone: true }),
+    purgeRequestedByUserId: uuid("purge_requested_by_user_id").references(() => principals.id),
+    purgeRequestIdempotencyKey: text("purge_request_idempotency_key"),
+    purgeRequestHash: text("purge_request_hash"),
   },
   (t) => [
     uniqueIndex("uq_document_attachments_storage_key").on(t.storageKey),
     index("idx_document_attachments_target").on(t.accountingEntityId, t.targetTable, t.targetId, t.status),
     check("document_attachments_file_name_check", sql`char_length(${t.fileName}) BETWEEN 1 AND 200`),
-    check("document_attachments_status_check", sql`${t.status} IN ('active', 'archived', 'purged')`),
+    check("chk_document_attachments_status", sql`${t.status} IN ('active', 'archived', 'purge_pending', 'purged')`),
+    check("chk_document_attachments_purge_stage", sql`${t.purgeStage} IS NULL OR ${t.purgeStage} IN ('requested', 'deleting')`),
     check("document_attachments_version_check", sql`${t.version} >= 1`),
     check("chk_attachment_target_table", sql`${t.targetTable} IN ('sales_invoices', 'supplier_invoices', 'sales_orders', 'purchase_orders', 'expenses', 'work_orders', 'projects')`),
     check("chk_attachment_size", sql`${t.sizeBytes} <= 10485760`),

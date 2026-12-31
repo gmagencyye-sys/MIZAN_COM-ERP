@@ -281,7 +281,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       } else {
         applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       }
-      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 2 : 41);
+      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 2 : 42);
       if (db.mode === "tcp-pg-pool") {
         const migrationCount = await db.adminExec.query<{ count: number }>(
           "SELECT count(*)::int AS count FROM public.schema_migrations"
@@ -618,8 +618,162 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
           assert.ok(rows.every((row) => row.variance_minor === "0"), `${view} must remain 0.00`);
         }
       });
-      const auditRows = await db.adminExec.query<{ action: string }>(`SELECT action FROM public.audit_logs WHERE accounting_entity_id=$1 AND action IN ('site.created','attachment.uploaded','attachment.archived','attachment.purged')`, [w.aeA]);
-      for (const action of ["site.created", "attachment.uploaded", "attachment.archived", "attachment.purged"]) assert.ok(auditRows.rows.some((row) => row.action === action), `Audit row ${action} must exist`);
+      const auditRows = await db.adminExec.query<{ action: string }>(`SELECT action FROM public.audit_logs WHERE accounting_entity_id=$1 AND action IN ('site.created','site.updated','site.deactivated','attachment.uploaded','attachment.archived','attachment.purge_requested','attachment.purged')`, [w.aeA]);
+      for (const action of ["site.created", "attachment.uploaded", "attachment.archived", "attachment.purge_requested", "attachment.purged"]) {
+        assert.ok(auditRows.rows.some((row) => row.action === action), `Audit row ${action} must exist`);
+      }
+
+      // --- PR #34: M47 sites.version >= 1, direct SQL & REST 409/404, and P3 immediate=false / cancel ---
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.sites SET version = 0 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, childId]),
+        /chk_sites_version_positive|sites_version_check|23514/
+      );
+
+      // Direct SQL INSERT/UPDATE to inactive site_id and inactive parent_site_id
+      await assert.rejects(
+        () => db.adminExec.query(
+          `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active)
+           VALUES ($1,$2,'CHILD-INACT','Child Inactive',$3,false,true)`,
+          [randomUUID(), w.aeA, childId]
+        ),
+        /SITE_PARENT_INACTIVE/
+      );
+      await assert.rejects(
+        () => db.adminExec.query(
+          `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+           VALUES ($1,$2,$3,'WH-INACT','WH Inactive','active',false,1,$4,'Owner',$4,'Owner')`,
+          [randomUUID(), w.aeA, childId, w.owner]
+        ),
+        /SITE_INACTIVE/
+      );
+
+      // REST 409 SITE_INACTIVE and 404 SITE_NOT_FOUND
+      const restInactiveWh = await command(app, "POST", `/api/v1/entities/${w.aeA}/warehouses`, w.aeA, "owner-token", {
+        code: "WH-409", name: "WH 409", site_id: childId, allow_negative_stock: false,
+      });
+      assert.equal(restInactiveWh.status, 409);
+      assert.equal(((restInactiveWh.json as Json)["error"] as { details?: { conflict_reason?: string } })?.details?.conflict_reason, "SITE_INACTIVE");
+
+      const restMissingWh = await command(app, "POST", `/api/v1/entities/${w.aeA}/warehouses`, w.aeA, "owner-token", {
+        code: "WH-404", name: "WH 404", site_id: randomUUID(), allow_negative_stock: false,
+      });
+      assert.equal(restMissingWh.status, 404);
+      assert.equal(((restMissingWh.json as Json)["error"] as { details?: { reason?: string } })?.details?.reason, "SITE_NOT_FOUND");
+
+      // M49: durable purge crash/resume, D2 target finalization guard, cancel, and immediate=false after expiry
+      const m49Port = createPgSitesAttachmentsPort(db.runner);
+      const up2Res = await app.request(`${base}?target_table=work_orders&target_id=${w.workOrderA}&file_name=durable.pdf`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up2" },
+        body: PDF,
+      });
+      assert.equal(up2Res.status, 201);
+      const up2Json = (await up2Res.json()) as { data: { attachment: { id: string } } };
+      const att2Id = up2Json.data.attachment.id;
+      assert.equal((await command(app, "POST", `${base}/${att2Id}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+
+      // Crash after TX1 (before TX1b)
+      await assert.rejects(
+        () => m49Port.purgeAttachment({
+          ctx: {
+            actor: { user_id: w.owner, username: "owner", display_name: "Owner", role_code: "owner" },
+            entity: { accounting_entity_id: w.aeA, workspace_id: w.wsA, site_id: null, base_currency_code: "USD" } as never,
+          },
+          requestId: "req-crash-tx1",
+          idempotencyKey: "m49-crash-tx1",
+          requestHash: "hash-crash-tx1",
+          attachmentId: att2Id,
+          expectedVersion: 2,
+          immediate: true,
+          removeFile: async () => {},
+          afterTx1: async () => { throw new Error("SIMULATED_CRASH_AFTER_TX1"); },
+        }),
+        /SIMULATED_CRASH_AFTER_TX1/
+      );
+
+      // D2 guard: target work_order cannot be finalized while att2 is purge_pending
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.work_orders SET status = 'completed' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, w.workOrderA]),
+        /ATTACHMENT_PURGE_PENDING/
+      );
+
+      // Cancel while stage='requested' succeeds (version is now 3)
+      const cancelled = await command(app, "POST", `${base}/${att2Id}/purge/cancel`, w.aeA, "owner-token", {}, 3);
+      assert.equal(cancelled.status, 200);
+      assert.equal((cancelled.json.data!["attachment"] as { status: string }).status, "archived");
+
+      // Set purge_after_utc in the past -> immediate=false must succeed, and simulate crash after removeFile before TX2
+      await db.adminExec.query(
+        `UPDATE public.document_attachments SET purge_after_utc = now() - interval '1 hour' WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att2Id]
+      );
+      let physicalDeletes = 0;
+      await assert.rejects(
+        () => m49Port.purgeAttachment({
+          ctx: {
+            actor: { user_id: w.owner, username: "owner", display_name: "Owner", role_code: "owner" },
+            entity: { accounting_entity_id: w.aeA, workspace_id: w.wsA, site_id: null, base_currency_code: "USD" } as never,
+          },
+          requestId: "req-crash-rm",
+          idempotencyKey: "m49-crash-rm",
+          requestHash: "hash-crash-rm",
+          attachmentId: att2Id,
+          expectedVersion: 4,
+          immediate: false,
+          removeFile: async (k: string) => { physicalDeletes += 1; await storage.deleteObject(k); },
+          afterRemoveFile: async () => { throw new Error("SIMULATED_CRASH_AFTER_REMOVE"); },
+        }),
+        /SIMULATED_CRASH_AFTER_REMOVE/
+      );
+      assert.equal(physicalDeletes, 1);
+
+      // Cancel must be rejected once purge_stage='deleting' (409)
+      const cancelDeleting = await command(app, "POST", `${base}/${att2Id}/purge/cancel`, w.aeA, "owner-token", {}, 5);
+      assert.equal(cancelDeleting.status, 409);
+
+      // Expire lease in DB and resume via REST POST /purge with immediate=false -> succeeds once
+      await db.adminExec.query(
+        `UPDATE public.document_attachments SET purge_lease_expires_at_utc = now() - interval '5 seconds' WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att2Id]
+      );
+      const resumed = await command(app, "POST", `${base}/${att2Id}/purge`, w.aeA, "owner-token", { immediate: false }, 5);
+      assert.equal(resumed.status, 200);
+      assert.equal((resumed.json.data!["attachment"] as { status: string }).status, "purged");
+
+      // Real 2-connection TCP concurrency tests (PG16/17): 0 deadlocks (40P01)
+      if (db.mode === "tcp-pg-pool" && db.connectionString) {
+        const c1 = new Client({ connectionString: db.connectionString });
+        const c2 = new Client({ connectionString: db.connectionString });
+        await c1.connect();
+        await c2.connect();
+        try {
+          const raceSiteId = randomUUID();
+          await db.adminExec.query(
+            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+             VALUES ($1,$2,'RACE-01','Race Site',false,true,1)`,
+            [raceSiteId, w.aeA]
+          );
+          await c1.query("BEGIN");
+          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+          await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, raceSiteId]);
+
+          await c2.query("BEGIN");
+          await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          const p2 = c2.query(
+            `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+             VALUES ($1,$2,$3,'WH-RACE','WH Race','active',false,1,$4,'Owner',$4,'Owner')`,
+            [randomUUID(), w.aeA, raceSiteId, w.owner]
+          );
+          await c1.query("COMMIT");
+          await assert.rejects(() => p2, /SITE_INACTIVE/);
+          await c2.query("ROLLBACK");
+        } finally {
+          await c1.end().catch(() => {});
+          await c2.end().catch(() => {});
+        }
+      }
+
       const rls = await db.adminExec.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace
           WHERE s.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity AND c.relforcerowsecurity`

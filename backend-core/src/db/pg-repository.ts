@@ -170,8 +170,12 @@ export async function withPrincipalAppTransaction<T>(
   });
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapPgErrorToMizanApiError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw siteErr;
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "PostgreSQL operation failed.";
   const code = pgErr?.code ?? "";

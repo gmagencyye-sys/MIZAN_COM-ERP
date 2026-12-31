@@ -19,7 +19,8 @@ export interface SiteRecord {
   readonly updated_at_utc: string;
 }
 
-export type AttachmentStatus = "active" | "archived" | "purged";
+export type AttachmentStatus = "active" | "archived" | "purge_pending" | "purged";
+export type AttachmentPurgeStage = "requested" | "deleting";
 
 export interface AttachmentRecord {
   readonly id: string;
@@ -31,6 +32,7 @@ export interface AttachmentRecord {
   readonly size_bytes: string;
   readonly sha256_hex: string;
   readonly status: AttachmentStatus;
+  readonly purge_stage?: AttachmentPurgeStage | null;
   readonly version: number;
   readonly uploaded_at_utc: string;
   readonly archived_at_utc: string | null;
@@ -85,5 +87,9 @@ export interface MizanSitesAttachmentsPort {
     readonly expectedVersion: number;
     readonly immediate: boolean;
     readonly removeFile: (storageKey: string) => Promise<void>;
+    readonly afterTx1?: () => Promise<void>;
+    readonly afterTx1b?: () => Promise<void>;
+    readonly afterRemoveFile?: () => Promise<void>;
   }): Promise<{ readonly attachment: AttachmentRecord; readonly reclaimed_bytes: string }>;
+  cancelAttachmentPurge(p: M47M49WriteContext & { readonly attachmentId: string; readonly expectedVersion: number }): Promise<AttachmentRecord>;
 }

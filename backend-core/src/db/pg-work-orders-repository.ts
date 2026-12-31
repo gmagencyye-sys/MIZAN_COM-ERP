@@ -224,12 +224,13 @@ async function verifySiteInTx(
 ): Promise<void> {
   if (!siteId) return;
   const r = await tx.query<{ is_active: boolean }>(
-    `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+    `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE`,
     [aeId, siteId]
   );
   if (!r.rows[0]) {
-    throw new MizanApiError("VALIDATION_FAILED", "Referenced site_id does not exist in this entity.", {
-      field_errors: [{ path: "payload.site_id", code: "NOT_FOUND_OR_FORBIDDEN", message: "Site not found." }],
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Referenced site not found in this accounting entity.", {
+      resource_type: "site",
+      reason: "SITE_NOT_FOUND",
     });
   }
   if (!r.rows[0].is_active) {
