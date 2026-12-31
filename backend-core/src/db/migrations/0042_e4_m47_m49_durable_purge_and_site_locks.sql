@@ -108,6 +108,32 @@ BEGIN
     RAISE EXCEPTION 'ATTACHMENT_PURGE_REQUIRES_RECLAIM_FUNCTION' USING ERRCODE = '42501';
   END IF;
 
+  IF (OLD.status = 'purge_pending' AND NEW.status = 'purge_pending') THEN
+    IF NEW.version < OLD.version THEN
+      RAISE EXCEPTION 'ATTACHMENT_INVALID_TRANSITION' USING ERRCODE = '23514';
+    END IF;
+    IF OLD.purge_stage = 'deleting' AND NEW.purge_stage IS DISTINCT FROM 'deleting' THEN
+      RAISE EXCEPTION 'ATTACHMENT_INVALID_TRANSITION' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.purge_requested_at_utc IS DISTINCT FROM OLD.purge_requested_at_utc
+       OR NEW.purge_requested_by_user_id IS DISTINCT FROM OLD.purge_requested_by_user_id THEN
+      RAISE EXCEPTION 'ATTACHMENT_INVALID_TRANSITION' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.purge_token IS DISTINCT FROM OLD.purge_token THEN
+      IF OLD.purge_lease_expires_at_utc IS NOT NULL AND OLD.purge_lease_expires_at_utc > now() THEN
+        RAISE EXCEPTION 'ATTACHMENT_PURGE_IN_PROGRESS' USING ERRCODE = '23514';
+      END IF;
+    ELSIF OLD.purge_stage = 'requested' AND NEW.purge_stage = 'deleting' THEN
+      IF NEW.purge_token IS NULL
+         OR OLD.purge_lease_expires_at_utc IS NULL
+         OR OLD.purge_lease_expires_at_utc <= now() THEN
+        RAISE EXCEPTION 'ATTACHMENT_PURGE_LEASE_MISMATCH' USING ERRCODE = '23514';
+      END IF;
+    ELSIF NEW.purge_stage IS DISTINCT FROM OLD.purge_stage THEN
+      RAISE EXCEPTION 'ATTACHMENT_INVALID_TRANSITION' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
   IF (OLD.status = 'active' AND NEW.status = 'archived')
      OR (OLD.status = 'archived' AND NEW.status = 'purge_pending')
      OR (OLD.status = 'purge_pending' AND NEW.status = 'archived') THEN
@@ -119,6 +145,22 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+REVOKE UPDATE ON TABLE public.document_attachments FROM mizan_app;
+GRANT UPDATE (
+  status,
+  version,
+  archived_at_utc,
+  archived_by_user_id,
+  purge_after_utc,
+  purge_stage,
+  purge_requested_at_utc,
+  purge_requested_by_user_id,
+  purge_request_idempotency_key,
+  purge_request_hash,
+  purge_token,
+  purge_lease_expires_at_utc
+) ON TABLE public.document_attachments TO mizan_app;
 
 -- D2: Block finalizing any of the 7 target tables while an attachment is purge_pending
 CREATE FUNCTION public.fn_m49_guard_target_finalization()

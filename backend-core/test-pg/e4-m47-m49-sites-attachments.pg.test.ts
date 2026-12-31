@@ -1231,6 +1231,99 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         assert.ok(allAuditRows.rows.some((r) => r.action === expectedAction), `Missing audit action ${expectedAction}`);
       }
 
+      // P1 M49 guard & column-level UPDATE privilege tests under SET LOCAL ROLE mizan_app
+      const guardUp = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=guard.pdf`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-guard-up-1" },
+        body: PDF,
+      });
+      // projectD2Id is cancelled, so use an open project for guard tests
+      assert.equal(guardUp.status, 409);
+
+      const openProjRes = await command(app, "POST", `/api/v1/entities/${w.aeA}/projects`, w.aeA, "owner-token", {
+        code: "PRJ-GUARD-1", name: "Guard Project", site_id: mainId,
+      });
+      assert.equal(openProjRes.status, 201);
+      const openProjId = String((openProjRes.json.data!["project"] as { id: string }).id);
+      const guardAttRes = await app.request(`${base}?target_table=projects&target_id=${openProjId}&file_name=guard.pdf`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-guard-up-2" },
+        body: PDF,
+      });
+      assert.equal(guardAttRes.status, 201);
+      const guardAttId = ((await guardAttRes.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+      assert.equal((await command(app, "POST", `${base}/${guardAttId}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+
+      // Move to purge_pending + deleting with an active lease via afterTx1b hook
+      await repo.purgeAttachment({
+        ctx: { ...ownerCtx },
+        attachmentId: guardAttId,
+        expectedVersion: 2,
+        immediate: true,
+        idempotencyKey: "m49-guard-purge-1",
+        requestHash: "guard-hash-1",
+        removeFile: async () => {},
+        afterTx1b: async () => {
+          const appClient = new Client({ connectionString: connStr });
+          await appClient.connect();
+          try {
+            // 1) purge_stage = 'deleting' -> 'requested' rejected by fn_m49_guard_attachment
+            await appClient.query("BEGIN");
+            await appClient.query("SET LOCAL ROLE mizan_app");
+            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await assert.rejects(
+              appClient.query(
+                `UPDATE public.document_attachments SET purge_stage = 'requested' WHERE accounting_entity_id=$1 AND id=$2`,
+                [w.aeA, guardAttId]
+              ),
+              /ATTACHMENT_INVALID_TRANSITION/
+            );
+            await appClient.query("ROLLBACK");
+
+            // 2) status = 'archived', purge_stage = NULL from 'deleting' rejected
+            await appClient.query("BEGIN");
+            await appClient.query("SET LOCAL ROLE mizan_app");
+            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await assert.rejects(
+              appClient.query(
+                `UPDATE public.document_attachments SET status = 'archived', purge_stage = NULL WHERE accounting_entity_id=$1 AND id=$2`,
+                [w.aeA, guardAttId]
+              ),
+              /ATTACHMENT_INVALID_TRANSITION/
+            );
+            await appClient.query("ROLLBACK");
+
+            // 3) purge_token mutation during active lease rejected
+            await appClient.query("BEGIN");
+            await appClient.query("SET LOCAL ROLE mizan_app");
+            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await assert.rejects(
+              appClient.query(
+                `UPDATE public.document_attachments SET purge_token = gen_random_uuid() WHERE accounting_entity_id=$1 AND id=$2`,
+                [w.aeA, guardAttId]
+              ),
+              /ATTACHMENT_PURGE_IN_PROGRESS/
+            );
+            await appClient.query("ROLLBACK");
+
+            // 4) Non-lifecycle column UPDATE (size_bytes / quota_reclaimed_at_utc) rejected with 42501 permission denied
+            await appClient.query("BEGIN");
+            await appClient.query("SET LOCAL ROLE mizan_app");
+            await appClient.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+            await assert.rejects(
+              appClient.query(
+                `UPDATE public.document_attachments SET size_bytes = 1 WHERE accounting_entity_id=$1 AND id=$2`,
+                [w.aeA, guardAttId]
+              ),
+              (err: unknown) => (err as { code?: string })?.code === "42501"
+            );
+            await appClient.query("ROLLBACK");
+          } finally {
+            await appClient.end().catch(() => {});
+          }
+        },
+      });
+
       const rls = await db.adminExec.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace
           WHERE s.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity AND c.relforcerowsecurity`
