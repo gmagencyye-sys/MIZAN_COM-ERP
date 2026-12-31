@@ -939,11 +939,15 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3)).status, 403);
       assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "ownerb-token", { immediate: true }, 3)).status, 404);
 
-      // Expire lease, take over with token2 (crash after removeFile), prove token1 is rejected and token2 succeeds once
+      // Expire lease, prove same key + different payload/expectedVersion still returns 409 IDEMPOTENCY_CONFLICT,
+      // then take over with token2 (crash after removeFile), prove token1 is rejected and token2 succeeds once
       await db.adminExec.query(
         `UPDATE public.document_attachments SET purge_lease_expires_at_utc = now() - interval '5 seconds' WHERE accounting_entity_id=$1 AND id=$2`,
         [w.aeA, att3Id]
       );
+      const sameKeyDiffHashExpired = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "owner-token", { immediate: false }, 99, "m49-idem-k1");
+      assert.equal(sameKeyDiffHashExpired.status, 409);
+      assert.equal((sameKeyDiffHashExpired.json as { error?: { code?: string } }).error?.code, "IDEMPOTENCY_CONFLICT");
       await assert.rejects(
         () => m49Port.purgeAttachment({
           ctx: {

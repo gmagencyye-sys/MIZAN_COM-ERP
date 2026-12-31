@@ -6030,6 +6030,123 @@ async function main() {
     assert.ok(m49Persisted.rows[0]?.quota_reclaimed_at_utc);
     assert.equal(m49Persisted.rows[0]?.release_count, 1);
     assert.ok(BigInt(m49Persisted.rows[0]?.release_delta ?? "0") < 0n, "M49 RELEASE must be negative");
+    // Interactive Cancel Purge (requested) + Resume Purge (deleting + expired lease)
+    await checkerPage.selectOption('[data-testid="m49-target-table"]', "projects");
+    await checkerPage.getByTestId("m49-target-id").fill(String(m47M49ProjectId));
+    await checkerPage.getByTestId("m49-file-input").setInputFiles({
+      name: "m49-e2e-lifecycle.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\\n% M49 cancel+resume E2E\\n"),
+    });
+    const [m49Up2Resp] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/entities/${aeId}/attachments`)),
+      checkerPage.getByTestId("m49-upload").click(),
+    ]);
+    assert.equal(m49Up2Resp.status(), 201);
+    const m49LifeId = (await m49Up2Resp.json())?.data?.attachment?.id;
+    assert.ok(m49LifeId);
+    const m49LifeRow = checkerPage.getByTestId(`m49-attachment-${m49LifeId}`);
+    await m49LifeRow.waitFor();
+    const [m49Arch2Resp] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49LifeId}/archive`)),
+      m49LifeRow.locator("button").nth(1).click(),
+    ]);
+    assert.equal(m49Arch2Resp.status(), 200);
+    await m49LifeRow.getByText(/مؤرشف|Archived/).waitFor();
+
+    // Scenario A: requested -> interactive Cancel Purge -> archived (persisted across reload)
+    const lifeToken1 = "11111111-1111-4111-8111-111111111111";
+    await pool.query(
+      `UPDATE public.document_attachments
+          SET status='purge_pending', purge_stage='requested',
+              purge_requested_at_utc=now(), purge_requested_by_user_id=uploaded_by_user_id,
+              purge_request_idempotency_key='m49-e2e-cancel-1',
+              purge_request_hash=repeat('a', 64),
+              purge_token=$3::uuid,
+              purge_lease_expires_at_utc=now() + interval '5 minutes',
+              version=version + 1
+        WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId, lifeToken1]
+    );
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await m49LifeRow.getByText(/جاري الإتلاف النهائي|Purge Pending/).waitFor();
+    const cancelBtn = m49LifeRow.getByRole("button", { name: /Cancel Purge|إلغاء الإتلاف/ });
+    await cancelBtn.waitFor();
+    const [m49CancelResp] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49LifeId}/purge/cancel`)),
+      cancelBtn.click(),
+    ]);
+    assert.equal(m49CancelResp.status(), 200, "M49 cancel purge must return 200");
+    await m49LifeRow.getByText(/مؤرشف|Archived/).waitFor();
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await m49LifeRow.getByText(/مؤرشف|Archived/).waitFor();
+    const afterCancelDb = await pool.query(
+      `SELECT status, purge_stage FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId]
+    );
+    assert.equal(afterCancelDb.rows[0]?.status, "archived");
+    assert.equal(afterCancelDb.rows[0]?.purge_stage, null);
+
+    // Scenario B: requested -> deleting (expired lease) -> Cancel hidden, interactive Resume Purge -> purged
+    const lifeToken2 = "22222222-2222-4222-8222-222222222222";
+    await pool.query(
+      `UPDATE public.document_attachments
+          SET status='purge_pending', purge_stage='requested',
+              purge_requested_at_utc=now(), purge_requested_by_user_id=uploaded_by_user_id,
+              purge_request_idempotency_key='m49-e2e-resume-1',
+              purge_request_hash=repeat('b', 64),
+              purge_token=$3::uuid,
+              purge_lease_expires_at_utc=now() + interval '5 minutes',
+              version=version + 1
+        WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId, lifeToken2]
+    );
+    await pool.query(
+      `UPDATE public.document_attachments
+          SET purge_stage='deleting',
+              purge_lease_expires_at_utc=now() - interval '1 minute'
+        WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId]
+    );
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await m49LifeRow.getByText(/جاري الإتلاف النهائي|Purge Pending/).waitFor();
+    assert.equal(await m49LifeRow.getByRole("button", { name: /Cancel Purge|إلغاء الإتلاف/ }).count(), 0);
+    const resumeBtn = m49LifeRow.getByTestId(`m49-purge-${m49LifeId}`);
+    await resumeBtn.getByText(/Resume Purge|استئناف الإتلاف/).waitFor();
+    await resumeBtn.click();
+    await checkerPage.getByTestId("m49-purge-confirm").getByText(/permanent and cannot be undone/i).waitFor();
+    const [m49ResumeResp] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49LifeId}/purge`)),
+      checkerPage.getByTestId("m49-confirm-purge").click(),
+    ]);
+    assert.equal(m49ResumeResp.status(), 200, "M49 resume purge must return 200");
+    await m49LifeRow.getByText(/محذوف نهائياً|Purged/).waitFor();
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await m49LifeRow.getByText(/محذوف نهائياً|Purged/).waitFor();
+    const afterResumeDb = await pool.query(
+      `SELECT a.status, a.quota_reclaimed_at_utc,
+              (SELECT count(*)::int FROM public.quota_usage_ledger l
+                WHERE l.accounting_entity_id=a.accounting_entity_id
+                  AND l.operation_type='RELEASE' AND l.reference_document_id=a.id) AS release_count
+         FROM public.document_attachments a WHERE a.accounting_entity_id=$1 AND a.id=$2`,
+      [aeId, m49LifeId]
+    );
+    assert.equal(afterResumeDb.rows[0]?.status, "purged");
+    assert.ok(afterResumeDb.rows[0]?.quota_reclaimed_at_utc);
+    assert.equal(afterResumeDb.rows[0]?.release_count, 1);
+
     const m47M49NetAfter = await pool.query(
       "SELECT COALESCE(sum(p.amount_minor),0)::text AS net FROM public.postings p WHERE p.accounting_entity_id=$1",
       [aeId]

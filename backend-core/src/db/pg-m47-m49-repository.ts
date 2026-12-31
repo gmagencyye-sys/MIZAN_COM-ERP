@@ -547,15 +547,15 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
           return { kind: "proceed", storageKey: row.storage_key, purgeToken };
         }
 
-        // status === "purge_pending": resume only if lease expired; otherwise fail with conflict
+        // status === "purge_pending": enforce idempotency key/hash immutability regardless of lease expiry
+        if (row.purge_request_idempotency_key === p.idempotencyKey && row.purge_request_hash !== p.requestHash) {
+          throw new MizanApiError("IDEMPOTENCY_CONFLICT", "Idempotency-Key reused with different payload.");
+        }
         const leaseActive = await tx.query<{ active: boolean }>(
           "SELECT (purge_lease_expires_at_utc IS NOT NULL AND purge_lease_expires_at_utc > now()) AS active FROM public.document_attachments WHERE accounting_entity_id = $1 AND id = $2",
           [aeId, p.attachmentId]
         );
         if (leaseActive.rows[0]?.active) {
-          if (row.purge_request_idempotency_key === p.idempotencyKey && row.purge_request_hash !== p.requestHash) {
-            throw new MizanApiError("IDEMPOTENCY_CONFLICT", "Idempotency-Key reused with different payload.");
-          }
           throw conflict("Attachment purge is already in progress.", "ATTACHMENT_PURGE_IN_PROGRESS");
         }
         if (Number(row.version) !== p.expectedVersion) {
