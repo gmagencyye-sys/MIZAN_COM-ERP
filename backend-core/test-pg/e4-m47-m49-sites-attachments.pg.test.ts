@@ -1075,7 +1075,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             await db.adminExec.query(
               `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
                VALUES ($1,$2,$3,'Race Site',false,true,1)`,
-              [raceSiteId, w.aeA, `RACE-${iter}`]
+              [raceSiteId, w.aeA, `M47-LOCK-RACE-${iter}`]
             );
             await c1.query("BEGIN");
             await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
@@ -1087,7 +1087,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             const p2 = c2.query(
               `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
                VALUES ($1,$2,$3,$4,'WH Race','active',false,1,$5,'Owner',$5,'Owner')`,
-              [randomUUID(), w.aeA, raceSiteId, `WH-RACE-${iter}`, w.owner]
+              [randomUUID(), w.aeA, raceSiteId, `M47-LOCK-WH-${iter}`, w.owner]
             );
             await c1.query("COMMIT");
             await assert.rejects(() => p2, /SITE_INACTIVE/);
@@ -1098,7 +1098,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             await db.adminExec.query(
               `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
                VALUES ($1,$2,$3,'Parent Race',false,true,1)`,
-              [parentRaceId, w.aeA, `PRACE-${iter}`]
+              [parentRaceId, w.aeA, `M47-LOCK-PRACE-${iter}`]
             );
             await c1.query("BEGIN");
             await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
@@ -1110,7 +1110,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             const childInsert = c2.query(
               `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active, version)
                VALUES ($1,$2,$3,'Child Race',$4,false,true,1)`,
-              [randomUUID(), w.aeA, `CRACE-${iter}`, parentRaceId]
+              [randomUUID(), w.aeA, `M47-LOCK-CRACE-${iter}`, parentRaceId]
             );
             await c1.query("COMMIT");
             await assert.rejects(() => childInsert, /SITE_PARENT_INACTIVE/);
@@ -1121,14 +1121,14 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             await db.adminExec.query(
               `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
                VALUES ($1,$2,$3,'Race Rev',false,true,1)`,
-              [raceSiteRevId, w.aeA, `RACE-REV-${iter}`]
+              [raceSiteRevId, w.aeA, `M47-LOCK-RREV-${iter}`]
             );
             await c1.query("BEGIN");
             await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
             await c1.query(
               `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
                VALUES ($1,$2,$3,$4,'WH Race Rev','active',false,1,$5,'Owner',$5,'Owner')`,
-              [randomUUID(), w.aeA, raceSiteRevId, `WH-RREV-${iter}`, w.owner]
+              [randomUUID(), w.aeA, raceSiteRevId, `M47-LOCK-WHREV-${iter}`, w.owner]
             );
             await c1.query("COMMIT");
             const deactRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${raceSiteRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
@@ -1139,10 +1139,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             await db.adminExec.query(
               `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
                VALUES ($1,$2,$3,'Parent Rev',false,true,1)`,
-              [parentRevId, w.aeA, `PREV-${iter}`]
+              [parentRevId, w.aeA, `M47-LOCK-PREV-${iter}`]
             );
             const childRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites`, w.aeA, "owner-token", {
-              code: `CREV-${iter}`, display_name: "Child Rev", parent_site_id: parentRevId, is_main: false,
+              code: `M47-LOCK-CREV-${iter}`, display_name: "Child Rev", parent_site_id: parentRevId, is_main: false,
             });
             assert.equal(childRev.status, 201);
             const deactParentRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${parentRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
