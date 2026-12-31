@@ -665,7 +665,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const m49Port = createPgSitesAttachmentsPort(db.runner);
       const up2Res = await app.request(`${base}?target_table=expenses&target_id=${w.expenseA}&file_name=durable.pdf`, {
         method: "POST",
-        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up2" },
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up2-idem" },
         body: PDF,
       });
       assert.equal(up2Res.status, 201);
@@ -876,7 +876,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       // M49 Idempotency 4 cases, old/expired token rejection, RBAC loss + 2nd admin resume, Tenant isolation
       const up3Res = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=idem-matrix.pdf`, {
         method: "POST",
-        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up3" },
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up3-idem" },
         body: PDF,
       });
       assert.equal(up3Res.status, 201);
