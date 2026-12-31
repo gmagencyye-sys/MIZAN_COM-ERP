@@ -379,6 +379,17 @@ ALTER FUNCTION public.fn_m47_guard_active_site_assignment() OWNER TO mizan_owner
 REVOKE CREATE ON SCHEMA public FROM mizan_owner;
 GRANT SELECT, UPDATE (id) ON public.sites TO mizan_owner;
 
+DO $m47_site_guard_acl$
+DECLARE
+  v_migration_role name := current_user;
+BEGIN
+  EXECUTE 'SET LOCAL ROLE mizan_owner';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.fn_m47_guard_site() FROM PUBLIC';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.fn_m47_guard_active_site_assignment() FROM PUBLIC';
+  EXECUTE format('SET LOCAL ROLE %I', v_migration_role);
+END
+$m47_site_guard_acl$;
+
 CREATE POLICY p_m47_site_guard_owner ON public.sites
   FOR ALL TO mizan_owner
   USING (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL)

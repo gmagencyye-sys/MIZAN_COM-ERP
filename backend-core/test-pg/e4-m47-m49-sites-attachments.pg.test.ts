@@ -14,6 +14,7 @@ import { createInMemoryPrivateMediaStorage } from "../src/security/media-validat
 import { ATTACHMENT_TARGET_READ_PERMISSION, ATTACHMENT_TARGET_TABLES } from "../src/contracts/m47-m49-schemas.js";
 import { hasPermission } from "../src/security/permissions.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+import { runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 import { createIsolatedDb } from "./isolated-db.js";
 
 type App = ReturnType<typeof createMizanBackendApp>;
@@ -994,25 +995,28 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       );
       try {
         await assert.rejects(
-          () => m49Port.purgeAttachment({
-            ctx: {
-              actor: { user_id: w.operator, username: "m47_operator", display_name: "m47_operator", role_code: "admin" },
-              workspaceId: w.wsA,
-              entity: {
-                accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
-                legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
-                site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+          () => runWithIdentity(() => {
+            setVerifiedIdentity({ firebaseUid: "fb-operator" });
+            return m49Port.purgeAttachment({
+              ctx: {
+                actor: { user_id: w.operator, username: "m47_operator", display_name: "m47_operator", role_code: "admin" },
+                workspaceId: w.wsA,
+                entity: {
+                  accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
+                  legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
+                  site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+                },
+                firebaseUid: "fb-operator",
               },
-              firebaseUid: "fb-operator",
-            },
-            requestId: "req-role-revoke-1",
-            idempotencyKey: "m49-role-rev-1",
-            requestHash: "hash-role-rev-1",
-            attachmentId: att4Id,
-            expectedVersion: 2,
-            immediate: true,
-            removeFile: async () => {},
-            afterTx1: async () => { throw new Error("STOP_ROLE_REVOKE"); },
+              requestId: "req-role-revoke-1",
+              idempotencyKey: "m49-role-rev-1",
+              requestHash: "hash-role-rev-1",
+              attachmentId: att4Id,
+              expectedVersion: 2,
+              immediate: true,
+              removeFile: async () => {},
+              afterTx1: async () => { throw new Error("STOP_ROLE_REVOKE"); },
+            });
           }),
           /STOP_ROLE_REVOKE/
         );
