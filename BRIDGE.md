@@ -1746,3 +1746,15 @@ NOT CHECKED
 - **Review & Advisory Roles:** **ChatGPT** remains sole independent read-only reviewer; **Claude** remains optional third-opinion advisor (no branch write access).
 - **Pre-Code Gate:** Mandatory read-only E4 Gap Audit (`M32–M50` including `M48`) and locked Acceptance Contract must be completed and approved before opening any feature branch or writing code.
 - **Frozen Boundaries & Scope Separation:** All protected assets remain frozen (`app/**`, Room v8 `8.json`, `permissions.ts` = 257, merged migrations `0001..0041`, `firestore.rules`, `onlineOnlyGuard.ts`, `package.json`, `tsconfig.json`, `AGENTS.md`, `GEMINI.md`, `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `company-accounting` untouched). PR #33 (M50) remains closed unless a proven regression is found, and `feat/pr33-m50-approval-workflows` is preserved. Android Freeze (`ADR-023`) and live/physical gates (`C01–C09`) remain strictly separated from Web/Backend/PG slice closure.
+---
+
+### [157] REVIEW_REQUEST — PR #34 (M47/M49 Hardening)
+- **Timestamp (UTC):** 2026-12-31T17:44:00Z
+- **Author:** Antigravity (sole writer on `feat/pr34-e4-m47-m49-hardening`, applied and pushed `pr34-debts-on-33ddd3a5.patch`)
+- **PR:** #34 (`feat/pr34-e4-m47-m49-hardening`, Draft)
+- **Exact HEAD SHA:** `7e68da490ae491eb0a2b3fbadadc6722910427d8`
+- **CI Run:** #805 (`53008775190`) — **10/10 SUCCESS**
+- **Closed Debts:** Revoked `fn_m49_reclaim_attachment(UUID)` from `mizan_app` + restricted `purged` transition to `deleting` stage; split `mizan_owner` `sites` policy to `SELECT` + `UPDATE WITH CHECK (FALSE)`; per-entity `fn_m47_lock_site_tree()`.
+- **Deploy Note:** Apply migration `0042` together with the new backend-core server code simultaneously.
+- **Protected Assets:** Intact (`permissions.ts=257`, `FORCE RLS=152`, `0001..0041` untouched, `Room v8` SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, `company-accounting` untouched).
+- **NOT CHECKED:** Live production, `C01–C09`, Android parity (`ADR-023`), `company-accounting`.
