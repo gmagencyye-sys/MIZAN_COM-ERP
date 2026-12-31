@@ -6120,6 +6120,18 @@ async function main() {
     await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
     await m49LifeRow.getByText(/جاري الإتلاف النهائي|Purge Pending/).waitFor();
     assert.equal(await m49LifeRow.getByRole("button", { name: /Cancel Purge|إلغاء الإتلاف/ }).count(), 0);
+    const delVerRow = await pool.query(
+      `SELECT version FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId]
+    );
+    const cancelDeletingRes = await signedApiRequest(
+      checkerIdToken,
+      "POST",
+      `/api/v1/entities/${aeId}/attachments/${m49LifeId}/purge/cancel`,
+      { command_id: crypto.randomUUID(), expected_version: Number(delVerRow.rows[0].version), payload: {} }
+    );
+    assert.equal(cancelDeletingRes.status, 409, "M49 cancel purge in deleting stage must return 409");
+    assert.equal(cancelDeletingRes.json?.error?.code, "CONFLICT");
     const resumeBtn = m49LifeRow.getByTestId(`m49-purge-${m49LifeId}`);
     await resumeBtn.getByText(/Resume Purge|استئناف الإتلاف/).waitFor();
     await resumeBtn.click();
