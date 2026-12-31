@@ -384,6 +384,7 @@ BEGIN
     'approval.' || NEW.status, 'approval_instances', NEW.id,
     COALESCE(v_doc->>'document_number', left(NEW.entity_id::text, 8)),
     'Approval ' || NEW.status || ' for ' || NEW.entity_table || ' stage ' || NEW.step_order || '/' || NEW.total_steps
+      || COALESCE(' amount_base_minor=' || NEW.snapshot_amount_base_minor, '')
       || COALESCE(': ' || NEW.decision_note, ''),
     'db-trigger:m50');
   RETURN NULL;
@@ -394,6 +395,13 @@ CREATE TRIGGER trg_m50_audit_approval_stage
 AFTER UPDATE ON public.approval_instances
 FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.workflow_id IS NOT NULL)
 EXECUTE FUNCTION public.fn_m50_audit_stage_outcome();
+
+-- Threshold amount only: FX revaluation compares the magnitude of the net gain or loss (Owner decision).
+-- Stored amounts, snapshots and postings keep their sign. numeric avoids overflow at the bigint minimum.
+CREATE OR REPLACE FUNCTION public.fn_m50_approval_amount(p_kind text, p_amount numeric)
+RETURNS numeric LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN p_kind = 'fx_revaluation' THEN abs(COALESCE(p_amount, 0)) ELSE COALESCE(p_amount, 0) END
+$$;
 
 -- Mirrors the service matching rule: feature flag, base-currency amount and active threshold.
 CREATE OR REPLACE FUNCTION public.fn_m50_workflow_required(p_table text, p_row jsonb)
@@ -415,7 +423,7 @@ BEGIN
     v_amount := round(v_amount::numeric * (p_row->>'exchange_rate')::numeric)::bigint;
   END IF;
   RETURN EXISTS (SELECT 1 FROM public.approval_workflows w
-    WHERE w.accounting_entity_id = v_ae AND w.is_active AND w.min_amount_minor <= COALESCE(v_amount, 0)
+    WHERE w.accounting_entity_id = v_ae AND w.is_active AND w.min_amount_minor <= public.fn_m50_approval_amount(w.document_kind, v_amount)
       AND w.document_kind = CASE p_table
         WHEN 'supplier_invoices' THEN 'supplier_invoice' WHEN 'payments' THEN 'supplier_payment'
         WHEN 'stock_transfers' THEN 'stock_transfer' WHEN 'expenses' THEN 'expense_claim'
@@ -511,10 +519,10 @@ BEGIN
   IF v_new->>'reversal_of_id' IS NOT NULL THEN
     EXECUTE format($q$SELECT EXISTS (SELECT 1 FROM public.%1$I o
         WHERE o.accounting_entity_id = $1 AND o.id = $2 AND o.status IN ('posted','reversed')
-          AND abs(COALESCE((to_jsonb(o)->>'amount_minor')::bigint, (to_jsonb(o)->>'total_depreciation_minor')::bigint,
-                           (to_jsonb(o)->>'total_gain_loss_base_minor')::bigint, (to_jsonb(o)->>'grand_total_minor')::bigint))
-            = abs(COALESCE(($3->>'amount_minor')::bigint, ($3->>'total_depreciation_minor')::bigint,
-                           ($3->>'total_gain_loss_base_minor')::bigint, ($3->>'grand_total_minor')::bigint)))
+          AND COALESCE((to_jsonb(o)->>'amount_minor')::numeric, (to_jsonb(o)->>'total_depreciation_minor')::numeric,
+                       -((to_jsonb(o)->>'total_gain_loss_base_minor')::numeric), (to_jsonb(o)->>'grand_total_minor')::numeric)
+            = COALESCE(($3->>'amount_minor')::numeric, ($3->>'total_depreciation_minor')::numeric,
+                       ($3->>'total_gain_loss_base_minor')::numeric, ($3->>'grand_total_minor')::numeric))
       AND NOT EXISTS (SELECT 1 FROM public.%1$I r WHERE r.accounting_entity_id = $1 AND r.reversal_of_id = $2)$q$, TG_TABLE_NAME)
       INTO v_reversal USING NEW.accounting_entity_id, (v_new->>'reversal_of_id')::uuid, v_new;
   END IF;

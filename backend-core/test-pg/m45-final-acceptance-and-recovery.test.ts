@@ -1940,11 +1940,170 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
     try {
       const off = (who: string) => asPrincipal(t, who, (tx) => tx.query(
         `UPDATE public.accounting_entities SET feature_flags=COALESCE(feature_flags,'{}'::jsonb)||'{"approval_workflows_enabled":false}'::jsonb WHERE id=$1`, [t.env.aeA]));
+      const flagAudits = async () => (await t.db.adminExec.query<{ actor: string }>(
+        `SELECT actor_user_id::text AS actor FROM public.audit_logs WHERE accounting_entity_id=$1 AND action='approval_workflow.flag_changed'`, [t.env.aeA])).rows.map((r) => r.actor);
+      const on = (who: string) => asPrincipal(t, who, (tx) => tx.query(
+        `UPDATE public.accounting_entities SET feature_flags=feature_flags||'{"approval_workflows_enabled":true}'::jsonb WHERE id=$1`, [t.env.aeA]));
       await assert.rejects(off(t.env.viewerA), /owner or admin/i);
+      assert.deepEqual(await flagAudits(), []);
       await off(t.env.ownerA);
+      assert.deepEqual(await flagAudits(), [t.env.ownerA]);
+      await on(t.env.checkerA); // admin
+      assert.deepEqual((await flagAudits()).sort(), [t.env.ownerA, t.env.checkerA].sort());
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  const fxSql = {
+    set: `UPDATE public.fx_revaluation_batches SET total_gain_loss_base_minor=$2::bigint WHERE id=$1`,
+    get: `SELECT total_gain_loss_base_minor::text AS amount, status FROM public.fx_revaluation_batches WHERE id=$1`,
+  };
+  async function seedFx(t: Awaited<ReturnType<typeof setupM50Expense>>, tag: string, amount: string) {
+    const id = await seedPendingDoc(t.db.adminExec, t.env, "fx_revaluation", tag);
+    await t.db.adminExec.query(fxSql.set, [id, amount]);
+    return id;
+  }
+  const readFx = async (t: Awaited<ReturnType<typeof setupM50Expense>>, id: string) =>
+    (await t.db.adminExec.query<{ amount: string; status: string }>(fxSql.get, [id])).rows[0]!;
+  const approveFxApi = (t: Awaited<ReturnType<typeof setupM50Expense>>, id: string, key: string) =>
+    t.api("POST", `${t.base}/fx-revaluations/${id}/transition`, t.env.aeA, "tok-m45-checker-a",
+      { command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: { action: "approve" } }, key);
+  const approveFxSql = (t: Awaited<ReturnType<typeof setupM50Expense>>, id: string) =>
+    asPrincipal(t, t.env.ownerA, (tx) => tx.query(`UPDATE public.fx_revaluation_batches SET status='approved' WHERE id=$1`, [id]));
+  const submitFx = (t: Awaited<ReturnType<typeof setupM50Expense>>, id: string, key: string) =>
+    t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a", { document_type: "fx_revaluation", document_id: id }, key);
+
+  it("31) FX thresholds compare ABS(net gain or loss) identically in SQL, direct API and submission", async () => {
+    const t = await setupM50Expense("m50abs", 1);
+    try {
+      await addWorkflow(t, "M50-FX-ABS", "fx_revaluation", "100", 2);
+      const cases: ReadonlyArray<readonly [string, boolean]> = [["99", false], ["100", true], ["101", true], ["-99", false], ["-100", true], ["-101", true], ["0", false],
+        ["9223372036854775807", true], ["-9223372036854775808", true]];
+      for (const [i, [amount, required]] of cases.entries()) {
+        const sqlDoc = await seedFx(t, `ABS-SQL-${i}`, amount);
+        if (required) await assert.rejects(approveFxSql(t, sqlDoc), /active workflow matches/i, amount);
+        else await approveFxSql(t, sqlDoc);
+        const apiDoc = await seedFx(t, `ABS-API-${i}`, amount);
+        const res = await approveFxApi(t, apiDoc, `abs-api-${i}`);
+        assert.equal(res.status, required ? 409 : 200, `${amount} ${JSON.stringify(res.json)}`);
+        const subDoc = await seedFx(t, `ABS-SUB-${i}`, amount);
+        const submitted = await submitFx(t, subDoc, `abs-sub-${i}`);
+        assert.equal(submitted.status, 201, `${amount} ${JSON.stringify(submitted.json)}`);
+        assert.equal((submitted.json["data"] as Record<string, unknown>)["total_steps"], required ? 2 : 1, amount);
+        if (required) assert.equal((await chainOf(t, subDoc))[0]!.base, amount, "snapshot keeps the sign");
+        assert.equal((await readFx(t, sqlDoc)).amount, amount);
+        assert.equal((await readFx(t, apiDoc)).amount, amount);
+      }
+      assert.equal(await t.glRows(), 0);
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("32) a large FX loss needs the whole chain, keeps its sign, and zero/inactive thresholds behave", async () => {
+    const t = await setupM50Expense("m50loss", 1);
+    try {
+      await addWorkflow(t, "M50-FX-LOSS", "fx_revaluation", "100", 2);
+      const docId = await seedFx(t, "LOSS-CHAIN", "-5000");
+      const first = await submitFx(t, docId, "loss-submit");
+      assert.equal(first.status, 201, JSON.stringify(first.json));
+      const replay = await submitFx(t, docId, "loss-submit");
+      assert.deepEqual(replay.json["data"], first.json["data"], "idempotent replay");
+      const stageOne = await t.decide(String((first.json["data"] as Record<string, unknown>)["id"]), "tok-m45-checker-a", "approve", "loss-one");
+      assert.equal(stageOne.status, 200, JSON.stringify(stageOne.json));
+      await assert.rejects(approveFxSql(t, docId), /must complete every stage/i);
+      assert.equal((await approveFxApi(t, docId, "loss-direct")).status, 409);
+      assert.equal((await readFx(t, docId)).status, "calculated");
+      assert.equal(await t.glRows(), 0);
+      const second = (await chainOf(t, docId)).find((r) => r.status === "pending")!;
+      const done = await t.decide(second.id, "tok-m45-checker-a2", "approve", "loss-two");
+      assert.equal(done.status, 200, JSON.stringify(done.json));
+      assert.deepEqual(await readFx(t, docId), { amount: "-5000", status: "approved" });
+      assert.deepEqual((await chainOf(t, docId)).map((r) => r.base), ["-5000", "-5000"]);
       const audit = await t.db.adminExec.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM public.audit_logs WHERE accounting_entity_id=$1 AND action='approval_workflow.flag_changed'`, [t.env.aeA]);
-      assert.equal(audit.rows[0]?.n, 1);
+        `SELECT count(*)::int AS n FROM public.audit_logs a JOIN public.approval_instances ai ON ai.id=a.entity_id
+          WHERE ai.entity_id=$1::uuid AND a.action='approval.approved' AND a.summary LIKE '%amount_base_minor=-5000%'`, [docId]);
+      assert.equal(audit.rows[0]?.n, 2);
+
+      // A version bump that changes the amount invalidates the pending stage.
+      const moved = await seedFx(t, "LOSS-MOVED", "-5000");
+      assert.equal((await submitFx(t, moved, "moved-submit")).status, 201);
+      await t.db.adminExec.query(`UPDATE public.fx_revaluation_batches SET total_gain_loss_base_minor=-9000, version=version+1 WHERE id=$1`, [moved]);
+      const stale = (await chainOf(t, moved))[0]!;
+      assert.equal((await t.decide(stale.id, "tok-m45-checker-a", "approve", "moved-one")).status, 409);
+
+      // No matching workflow: the inactive one no longer counts, for gains or losses.
+      const wfId = (await t.db.adminExec.query<{ id: string; version: number }>(
+        `SELECT id, version FROM public.approval_workflows WHERE accounting_entity_id=$1 AND workflow_code='M50-FX-LOSS'`, [t.env.aeA])).rows[0]!;
+      const off = await t.api("POST", `${t.base}/approval-workflows/${wfId.id}/deactivate`, t.env.aeA, "tok-m45-owner-a", { expected_version: wfId.version }, "loss-off", wfId.version);
+      assert.equal(off.status, 200, JSON.stringify(off.json));
+      await approveFxSql(t, await seedFx(t, "LOSS-INACTIVE", "-5000"));
+
+      // Zero threshold matches every amount, including zero and small losses.
+      await addWorkflow(t, "M50-FX-ZERO", "fx_revaluation", "0", 1);
+      for (const [i, amount] of ["0", "-1", "1"].entries()) {
+        await assert.rejects(approveFxSql(t, await seedFx(t, `ZERO-${i}`, amount)), /active workflow matches/i, amount);
+      }
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("33) finalized inserts are refused on a second table and only a true single reversal is exempt", async () => {
+    const t = await setupM50Expense("m50rev", 1);
+    try {
+      const original = await seedFx(t, "REV-ORIG", "-5000");
+      await t.db.adminExec.query(`UPDATE public.fx_revaluation_batches SET status='posted' WHERE id=$1`, [original]);
+      const unposted = await seedFx(t, "REV-UNPOSTED", "-5000");
+      await addWorkflow(t, "M50-FX-REV", "fx_revaluation", "100", 1);
+      await addWorkflow(t, "M50-DEP-REV", "depreciation_run", "100", 1);
+      const dep = await seedPendingDoc(t.db.adminExec, t.env, "depreciation_run", "REV-DEP");
+      const clone = (table: string, source: string, extra: Record<string, unknown>) => {
+        const id = randomUUID();
+        return asPrincipal(t, t.env.ownerA, (tx) => tx.query(
+          `INSERT INTO public.${table} SELECT (jsonb_populate_record(NULL::public.${table}, to_jsonb(d) || $2::jsonb)).*
+             FROM public.${table} d WHERE d.id=$1`,
+          [source, JSON.stringify({ id, document_number: `CLONE-${id.slice(0, 8)}`, idempotency_key: id, status: "posted", ...extra })]));
+      };
+      const refused = /cannot be inserted in a finalized state/i;
+      await assert.rejects(clone("depreciation_runs", dep, {}), refused);
+      await assert.rejects(clone("fx_revaluation_batches", original, {}), refused);
+      const reversal = (of: string, amount: number) => clone("fx_revaluation_batches", original, { reversal_of_id: of, total_gain_loss_base_minor: amount });
+      await assert.rejects(reversal(randomUUID(), 5000), /REVERSAL_ORIGINAL_NOT_FOUND/); // older ledger guard fires first
+      await assert.rejects(reversal(unposted, 5000), /REVERSAL_REQUIRES_POSTED_ORIGINAL/);
+      await assert.rejects(reversal(original, -5000), refused);
+      await assert.rejects(reversal(original, 4000), refused);
+      await reversal(original, 5000);
+      await assert.rejects(reversal(original, 5000), refused);
+      assert.equal((await readFx(t, original)).amount, "-5000");
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("34) an expired stage is readable as expired and cannot be decided", async () => {
+    const t = await setupM50Expense("m50expired", 2);
+    try {
+      const first = await t.submit("tok-m45-owner-a");
+      await t.db.adminExec.query(`UPDATE public.expenses SET amount_minor=2500, version=version+1 WHERE id=$1::uuid`, [t.docId]);
+      const again = await t.api("POST", `${t.base}/approvals/submit`, t.env.aeA, "tok-m45-owner-a",
+        { document_type: "expense_claim", document_id: t.docId }, "expired-resubmit");
+      assert.equal(again.status, 201, JSON.stringify(again.json));
+      const oldId = String(first["id"]);
+      const audits = async () => (await t.db.adminExec.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.audit_logs WHERE accounting_entity_id=$1`, [t.env.aeA])).rows[0]!.n;
+      const before = await audits();
+      const detail = await t.api("GET", `${t.base}/approvals/${oldId}`, t.env.aeA, "tok-m45-checker-a");
+      assert.equal(detail.status, 200, JSON.stringify(detail.json));
+      const data = detail.json["data"] as Record<string, unknown>;
+      assert.equal(data["id"], oldId);
+      assert.equal(data["status"], "expired");
+      assert.equal(data["can_current_actor_decide"], false);
+      assert.equal(await audits(), before, "reading writes no audit");
+      const decided = await t.decide(oldId, "tok-m45-checker-a", "approve", "expired-decide");
+      assert.equal(decided.status, 409, JSON.stringify(decided.json));
+      assert.equal((await t.post(t.docId, "expired-post")).status, 409);
+      assert.equal(await t.glRows(), 0);
     } finally {
       await t.db.close();
     }

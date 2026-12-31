@@ -606,7 +606,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
         const match=await tx.query(
           `SELECT 1 FROM public.approval_workflows
            WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
-             AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,
+             AND min_amount_minor<=public.fn_m50_approval_amount($2,$3::numeric) LIMIT 1`,
           [aeId,documentType,baseAmount]);
         if(match.rows.length){
           throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
@@ -2599,7 +2599,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
                 if(baseAmount===null)throw new MizanApiError("CONFLICT","Base-currency snapshot is unavailable.",{conflict_reason:"M50_BASE_CURRENCY_CONVERSION_REQUIRED"});
               }
             }
-            const matching=await tx.query(`SELECT 1 FROM public.approval_workflows WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true AND min_amount_minor<=COALESCE($3::bigint,0) LIMIT 1`,[aeId,docType,baseAmount]);
+            const matching=await tx.query(`SELECT 1 FROM public.approval_workflows WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true AND min_amount_minor<=public.fn_m50_approval_amount($2,$3::numeric) LIMIT 1`,[aeId,docType,baseAmount]);
             if(matching.rows.length)throw new MizanApiError("CONFLICT","An active multi-stage workflow matches this document; submit it to the approvals inbox before deciding.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});
           }
           const docPending = isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus);
@@ -2696,7 +2696,7 @@ async assertDirectApprovalAllowed({ ctx, documentType, documentId }) {
             ? await tx.query<{ id: string }>(
                 `SELECT id FROM public.approval_workflows
                  WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true
-                   AND min_amount_minor <= COALESCE($3::bigint,0)
+                   AND min_amount_minor <= public.fn_m50_approval_amount($2,$3::numeric)
                  ORDER BY min_amount_minor DESC LIMIT 1`,
                 [aeId, payload.document_type, snapshotBaseAmount])
             : { rows: [] as { id: string }[] };
