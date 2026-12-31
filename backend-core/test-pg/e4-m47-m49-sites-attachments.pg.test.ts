@@ -767,14 +767,208 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(resumed.status, 200);
       assert.equal((resumed.json.data!["attachment"] as { status: string }).status, "purged");
 
+      // Direct SQL UPDATE to inactive parent_site_id, warehouses, and journal_drafts INSERT/UPDATE
+      const activeSiteId = w.hqA;
+      const whActiveId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES ($1,$2,$3,'WH-ACT','WH Active','active',false,1,$4,'Owner',$4,'Owner')`,
+        [whActiveId, w.aeA, activeSiteId, w.owner]
+      );
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.warehouses SET site_id = $3 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, whActiveId, childId]),
+        /SITE_INACTIVE/
+      );
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.sites SET parent_site_id = $3 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, activeSiteId, childId]),
+        /SITE_PARENT_INACTIVE/
+      );
+      const jdActiveId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.journal_drafts
+           (id, accounting_entity_id, site_id, document_number, fiscal_period_id, entry_date, description, status,
+            created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name)
+         VALUES ($1,$2,$3,'JD-ACT',$4,'2026-01-01','Active JD','draft',$5,'Owner','owner',$5,'Owner')`,
+        [jdActiveId, w.aeA, activeSiteId, w.fiscalPeriodA, w.owner]
+      );
+      await assert.rejects(
+        () => db.adminExec.query(
+          `INSERT INTO public.journal_drafts
+             (id, accounting_entity_id, site_id, document_number, fiscal_period_id, entry_date, description, status,
+              created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name)
+           VALUES ($1,$2,$3,'JD-INACT',$4,'2026-01-01','Inactive JD','draft',$5,'Owner','owner',$5,'Owner')`,
+          [randomUUID(), w.aeA, childId, w.fiscalPeriodA, w.owner]
+        ),
+        /SITE_INACTIVE/
+      );
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.journal_drafts SET site_id = $3 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, jdActiveId, childId]),
+        /SITE_INACTIVE/
+      );
+
+      // M49 D2 guard across ALL 7 target tables
+      const workOrderD2Id = randomUUID();
+      const projectD2Id = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.work_orders (id, accounting_entity_id, work_order_number, title, scheduled_date, currency_code, status, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES ($1,$2,'WO-D2','WO D2','2026-01-01','SAR','open',$3,'Owner',$3,'Owner')`,
+        [workOrderD2Id, w.aeA, w.owner]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.projects (id, accounting_entity_id, project_code, name, currency_code, status)
+         VALUES ($1,$2,'P-D2','P D2','SAR','active')`,
+        [projectD2Id, w.aeA]
+      );
+      const d2Targets: Array<{ table: string; id: string; finalStatus: string }> = [
+        { table: "sales_invoices", id: w.salesInvoiceA, finalStatus: "reversed" },
+        { table: "supplier_invoices", id: w.supplierInvoiceA, finalStatus: "reversed" },
+        { table: "sales_orders", id: w.salesOrderA, finalStatus: "cancelled" },
+        { table: "purchase_orders", id: w.purchaseOrderA, finalStatus: "cancelled" },
+        { table: "expenses", id: w.expenseA, finalStatus: "rejected" },
+        { table: "work_orders", id: workOrderD2Id, finalStatus: "cancelled" },
+        { table: "projects", id: projectD2Id, finalStatus: "cancelled" },
+      ];
+      for (const tgt of d2Targets) {
+        const upD2 = await app.request(`${base}?target_table=${tgt.table}&target_id=${tgt.id}&file_name=d2-${tgt.table}.pdf`, {
+          method: "POST",
+          headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": `d2-up-${tgt.table}` },
+          body: PDF,
+        });
+        assert.equal(upD2.status, 201, `upload for D2 ${tgt.table}`);
+        const attD2Id = ((await upD2.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+        assert.equal((await command(app, "POST", `${base}/${attD2Id}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+        await assert.rejects(
+          () => m49Port.purgeAttachment({
+            ctx: {
+              actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+              workspaceId: w.wsA,
+              entity: {
+                accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
+                legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
+                site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+              },
+              firebaseUid: "fb-owner",
+            },
+            requestId: `req-d2-${tgt.table}`,
+            idempotencyKey: `idem-d2-${tgt.table}`,
+            requestHash: `hash-d2-${tgt.table}`,
+            attachmentId: attD2Id,
+            expectedVersion: 2,
+            immediate: true,
+            removeFile: async () => {},
+            afterTx1: async () => { throw new Error("D2_STOP_AFTER_TX1"); },
+          }),
+          /D2_STOP_AFTER_TX1/
+        );
+        await assert.rejects(
+          () => db.adminExec.query(
+            `UPDATE public.${tgt.table} SET status = $3 WHERE accounting_entity_id = $1 AND id = $2`,
+            [w.aeA, tgt.id, tgt.finalStatus]
+          ),
+          /ATTACHMENT_PURGE_PENDING/,
+          `D2 must block finalizing ${tgt.table} while attachment is purge_pending`
+        );
+        assert.equal((await command(app, "POST", `${base}/${attD2Id}/purge/cancel`, w.aeA, "owner-token", {}, 3)).status, 200);
+      }
+
+      // M49 Idempotency 4 cases, old/expired token rejection, RBAC loss + 2nd admin resume, Tenant isolation
+      const up3Res = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=idem-matrix.pdf`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up3" },
+        body: PDF,
+      });
+      assert.equal(up3Res.status, 201);
+      const att3Id = ((await up3Res.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+      assert.equal((await command(app, "POST", `${base}/${att3Id}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+      await assert.rejects(
+        () => m49Port.purgeAttachment({
+          ctx: {
+            actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+            workspaceId: w.wsA,
+            entity: {
+              accounting_entity_id: w.aeA, accounting_entity_name: "Entity",
+              legal_entity_id: null, legal_entity_name: null, legal_registration_no: null, tax_registration_no: null,
+              site_id: null, site_code: null, site_name: null, entity_timezone: "UTC",
+            },
+            firebaseUid: "fb-owner",
+          },
+          requestId: "req-idem-1",
+          idempotencyKey: "m49-idem-k1",
+          requestHash: "hash-k1",
+          attachmentId: att3Id,
+          expectedVersion: 2,
+          immediate: true,
+          removeFile: async () => {},
+          afterTx1: async () => { throw new Error("STOP_AFTER_TX1_IDEM"); },
+        }),
+        /STOP_AFTER_TX1_IDEM/
+      );
+      // 1) Same key + same hash during active lease -> 409 ATTACHMENT_PURGE_IN_PROGRESS
+      const sameKeySameHash = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "owner-token", { immediate: true }, 3, "m49-idem-k1");
+      assert.equal(sameKeySameHash.status, 409);
+      // 2) Same key + different hash during active lease -> 409 IDEMPOTENCY_CONFLICT
+      const sameKeyDiffHash = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "owner-token", { immediate: false }, 3, "m49-idem-k1");
+      assert.equal(sameKeyDiffHash.status, 409);
+      // 3) Different key during active lease -> 409 ATTACHMENT_PURGE_IN_PROGRESS
+      const diffKeyActive = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "owner-token", { immediate: true }, 3, "m49-idem-k2");
+      assert.equal(diffKeyActive.status, 409);
+      // Old/wrong token rejected by fn_m49_reclaim_attachment_with_token
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+          await tx.query("SELECT set_config('app.principal_id', $1, true)", [w.owner]);
+          await tx.query("SELECT public.fn_m49_reclaim_attachment_with_token($1::uuid, $2::uuid)", [att3Id, randomUUID()]);
+        }),
+        /ATTACHMENT_PURGE_LEASE_MISMATCH/
+      );
+      // RBAC: operator cannot resume (403); cross-tenant ownerB cannot resume (404)
+      assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3)).status, 403);
+      assert.equal((await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "ownerb-token", { immediate: true }, 3)).status, 404);
+
+      // Expire lease -> another active admin in same entity resumes and succeeds
+      await db.adminExec.query(
+        `UPDATE public.document_attachments SET purge_lease_expires_at_utc = now() - interval '5 seconds' WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att3Id]
+      );
+      await db.adminExec.query(
+        `UPDATE public.accounting_entity_memberships SET role_code = 'admin' WHERE accounting_entity_id=$1 AND principal_id=$2`,
+        [w.aeA, w.operator]
+      );
+      try {
+        const adminResume = await command(app, "POST", `${base}/${att3Id}/purge`, w.aeA, "operator-token", { immediate: true }, 3, "m49-idem-admin-resume");
+        assert.equal(adminResume.status, 200);
+        assert.equal((adminResume.json.data!["attachment"] as { status: string }).status, "purged");
+      } finally {
+        await db.adminExec.query(
+          `UPDATE public.accounting_entity_memberships SET role_code = 'operator' WHERE accounting_entity_id=$1 AND principal_id=$2`,
+          [w.aeA, w.operator]
+        );
+      }
+
       // Real 2-connection TCP concurrency tests (PG16/17): 0 deadlocks (40P01)
       const connStr = (db.pool as unknown as { options?: { connectionString?: string } } | null)?.options?.connectionString;
       if (db.mode === "tcp-pg-pool" && connStr) {
+        // Concurrent purge on same attachment -> 1 succeeds, 1 conflicts (no double reclaim)
+        const upConcRes = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=conc.pdf`, {
+          method: "POST",
+          headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-conc-up" },
+          body: PDF,
+        });
+        assert.equal(upConcRes.status, 201);
+        const concAttId = ((await upConcRes.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+        assert.equal((await command(app, "POST", `${base}/${concAttId}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+        const [cp1, cp2] = await Promise.all([
+          command(app, "POST", `${base}/${concAttId}/purge`, w.aeA, "owner-token", { immediate: true }, 2, "m49-conc-1"),
+          command(app, "POST", `${base}/${concAttId}/purge`, w.aeA, "owner-token", { immediate: true }, 2, "m49-conc-2"),
+        ]);
+        const concStatuses = [cp1.status, cp2.status].sort((a, b) => a - b);
+        assert.deepEqual(concStatuses, [200, 409]);
+
         const c1 = new Client({ connectionString: connStr });
         const c2 = new Client({ connectionString: connStr });
         await c1.connect();
         await c2.connect();
         try {
+          // 1) Operational site_id assignment vs deactivateSite (direction A: deactivate commits first -> assignment rejects SITE_INACTIVE)
           const raceSiteId = randomUUID();
           await db.adminExec.query(
             `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
@@ -796,10 +990,119 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
           await c1.query("COMMIT");
           await assert.rejects(() => p2, /SITE_INACTIVE/);
           await c2.query("ROLLBACK");
+
+          // 2) createSite(parent) vs deactivateSite(parent): deactivate commits first -> createSite rejects SITE_PARENT_INACTIVE (0 40P01)
+          const parentRaceId = randomUUID();
+          await db.adminExec.query(
+            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+             VALUES ($1,$2,'PRACE-01','Parent Race',false,true,1)`,
+            [parentRaceId, w.aeA]
+          );
+          await c1.query("BEGIN");
+          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          await c1.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+          await c1.query(`UPDATE public.sites SET is_active = false, version = version + 1 WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, parentRaceId]);
+
+          await c2.query("BEGIN");
+          await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          const childInsert = c2.query(
+            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active, version)
+             VALUES ($1,$2,'CRACE-01','Child Race',$3,false,true,1)`,
+            [randomUUID(), w.aeA, parentRaceId]
+          );
+          await c1.query("COMMIT");
+          await assert.rejects(() => childInsert, /SITE_PARENT_INACTIVE/);
+          await c2.query("ROLLBACK");
+
+          // 3) D2 race in both directions: TX1 before finalization AND finalization before TX1
+          const d2RaceUp = await app.request(`${base}?target_table=projects&target_id=${projectD2Id}&file_name=d2race.pdf`, {
+            method: "POST",
+            headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-d2-race-up" },
+            body: PDF,
+          });
+          assert.equal(d2RaceUp.status, 201);
+          const d2RaceAttId = ((await d2RaceUp.json()) as { data: { attachment: { id: string } } }).data.attachment.id;
+          assert.equal((await command(app, "POST", `${base}/${d2RaceAttId}/archive`, w.aeA, "owner-token", {}, 1)).status, 200);
+
+          await c1.query("BEGIN");
+          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          await c1.query(`SELECT id FROM public.projects WHERE accounting_entity_id=$1 AND id=$2 FOR SHARE`, [w.aeA, projectD2Id]);
+          await c1.query(
+            `UPDATE public.document_attachments
+                SET status='purge_pending', purge_stage='requested', purge_token=$3::uuid,
+                    purge_lease_expires_at_utc = now() + interval '30 seconds',
+                    purge_requested_at_utc = now(), purge_requested_by_user_id = $4::uuid, version = version + 1
+              WHERE accounting_entity_id=$1 AND id=$2`,
+            [w.aeA, d2RaceAttId, randomUUID(), w.owner]
+          );
+          await c2.query("BEGIN");
+          await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          const finalizeRace = c2.query(`UPDATE public.projects SET status='cancelled' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, projectD2Id]);
+          await c1.query("COMMIT");
+          await assert.rejects(() => finalizeRace, /ATTACHMENT_PURGE_PENDING/);
+          await c2.query("ROLLBACK");
+
+          // Reverse direction 1: assignment commits first -> deactivateSite rejects 409 SITE_IN_USE
+          const raceSiteRevId = randomUUID();
+          await db.adminExec.query(
+            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+             VALUES ($1,$2,'RACE-REV','Race Rev',false,true,1)`,
+            [raceSiteRevId, w.aeA]
+          );
+          await c1.query("BEGIN");
+          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          await c1.query(
+            `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+             VALUES ($1,$2,$3,'WH-RREV','WH Race Rev','active',false,1,$4,'Owner',$4,'Owner')`,
+            [randomUUID(), w.aeA, raceSiteRevId, w.owner]
+          );
+          await c1.query("COMMIT");
+          const deactRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${raceSiteRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
+          assert.equal(deactRev.status, 409);
+
+          // Reverse direction 2: child createSite commits first -> parent deactivateSite rejects 409
+          const parentRevId = randomUUID();
+          await db.adminExec.query(
+            `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active, version)
+             VALUES ($1,$2,'PREV-01','Parent Rev',false,true,1)`,
+            [parentRevId, w.aeA]
+          );
+          const childRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites`, w.aeA, "owner-token", {
+            code: "CREV-01", display_name: "Child Rev", parent_site_id: parentRevId, is_main: false,
+          });
+          assert.equal(childRev.status, 201);
+          const deactParentRev = await command(app, "POST", `/api/v1/entities/${w.aeA}/sites/${parentRevId}/deactivate`, w.aeA, "owner-token", {}, 1);
+          assert.equal(deactParentRev.status, 409);
+
+          // Reverse direction 3: finalization commits first -> TX1 purge rejects 409
+          assert.equal((await command(app, "POST", `${base}/${d2RaceAttId}/purge/cancel`, w.aeA, "owner-token", {}, 3)).status, 200);
+          await c1.query("BEGIN");
+          await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+          await c1.query(`UPDATE public.projects SET status='cancelled' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, projectD2Id]);
+          const purgeAfterFinal = command(app, "POST", `${base}/${d2RaceAttId}/purge`, w.aeA, "owner-token", { immediate: true }, 4, "m49-d2-rev");
+          await c1.query("COMMIT");
+          assert.equal((await purgeAfterFinal).status, 409);
         } finally {
           await c1.end().catch(() => {});
           await c2.end().catch(() => {});
         }
+      }
+
+      // P3 Audit verification for all M47/M49 lifecycle events
+      const allAuditRows = await db.adminExec.query<{ action: string }>(
+        `SELECT DISTINCT action FROM public.audit_logs WHERE accounting_entity_id=$1`,
+        [w.aeA]
+      );
+      for (const expectedAction of [
+        "site.created",
+        "site.updated",
+        "site.deactivated",
+        "attachment.purge_requested",
+        "attachment.purge_cancelled",
+        "attachment.purge_resumed",
+        "attachment.purged",
+      ]) {
+        assert.ok(allAuditRows.rows.some((r) => r.action === expectedAction), `Missing audit action ${expectedAction}`);
       }
 
       const rls = await db.adminExec.query<{ n: string }>(
