@@ -711,16 +711,18 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         /ATTACHMENT_PURGE_PENDING/
       );
 
+      // Set purge_after_utc in the past while purge_pending (purge_pending -> purge_pending is allowed), then cancel back to archived
+      await db.adminExec.query(
+        `UPDATE public.document_attachments SET purge_after_utc = now() - interval '1 hour' WHERE accounting_entity_id=$1 AND id=$2`,
+        [w.aeA, att2Id]
+      );
+
       // Cancel while stage='requested' succeeds (version is now 3)
       const cancelled = await command(app, "POST", `${base}/${att2Id}/purge/cancel`, w.aeA, "owner-token", {}, 3);
       assert.equal(cancelled.status, 200);
       assert.equal((cancelled.json.data!["attachment"] as { status: string }).status, "archived");
 
-      // Set purge_after_utc in the past -> immediate=false must succeed, and simulate crash after removeFile before TX2
-      await db.adminExec.query(
-        `UPDATE public.document_attachments SET purge_after_utc = now() - interval '1 hour' WHERE accounting_entity_id=$1 AND id=$2`,
-        [w.aeA, att2Id]
-      );
+      // immediate=false must succeed now that purge_after_utc is in the past; simulate crash after removeFile before TX2
       let physicalDeletes = 0;
       await assert.rejects(
         () => m49Port.purgeAttachment({
