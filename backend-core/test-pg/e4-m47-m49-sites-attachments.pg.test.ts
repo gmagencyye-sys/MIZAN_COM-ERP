@@ -810,8 +810,8 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const workOrderD2Id = randomUUID();
       const projectD2Id = randomUUID();
       await db.adminExec.query(
-        `INSERT INTO public.work_orders (id, accounting_entity_id, work_order_number, title, scheduled_date, currency_code, status, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
-         VALUES ($1,$2,'WO-D2','WO D2','2026-01-01','SAR','open',$3,'Owner',$3,'Owner')`,
+        `INSERT INTO public.work_orders (id, accounting_entity_id, work_order_number, title, scheduled_date, currency_code, status, created_by_user_id, updated_by_user_id)
+         VALUES ($1,$2,'WO-D2','WO D2','2026-01-01','SAR','open',$3,$3)`,
         [workOrderD2Id, w.aeA, w.owner]
       );
       await db.adminExec.query(
@@ -820,8 +820,8 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         [projectD2Id, w.aeA]
       );
       const d2Targets: Array<{ table: string; id: string; finalStatus: string }> = [
-        { table: "sales_invoices", id: w.salesInvoiceA, finalStatus: "reversed" },
-        { table: "supplier_invoices", id: w.supplierInvoiceA, finalStatus: "reversed" },
+        { table: "sales_invoices", id: w.salesInvoiceA, finalStatus: "posted" },
+        { table: "supplier_invoices", id: w.supplierInvoiceA, finalStatus: "posted" },
         { table: "sales_orders", id: w.salesOrderA, finalStatus: "cancelled" },
         { table: "purchase_orders", id: w.purchaseOrderA, finalStatus: "cancelled" },
         { table: "expenses", id: w.expenseA, finalStatus: "rejected" },
