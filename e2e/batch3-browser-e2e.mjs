@@ -6175,6 +6175,23 @@ async function main() {
     assert.ok(afterResumeDb.rows[0]?.quota_reclaimed_at_utc);
     assert.equal(afterResumeDb.rows[0]?.release_count, 1);
 
+    const m49Recon = await asOwner(aeId, async (tx) => tx.query(
+      `SELECT 'AR' AS ledger, variance_minor::text AS variance_minor FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1
+       UNION ALL SELECT 'AP', variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1
+       UNION ALL SELECT 'INVENTORY', variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1
+       UNION ALL SELECT 'CASH', variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1
+       UNION ALL SELECT 'FIXED_ASSETS', variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`,
+      [aeId]
+    ));
+    assert.deepEqual(
+      m49Recon.rows.map((r) => r.ledger).sort(),
+      ["AP", "AR", "CASH", "FIXED_ASSETS", "INVENTORY"],
+      "All five reconciliation rows must exist after the M49 resume purge"
+    );
+    for (const row of m49Recon.rows) {
+      assert.equal(row.variance_minor, "0", `${row.ledger} reconciliation must remain 0.00 after M49 cancel/resume`);
+    }
+
     const m47M49NetAfter = await pool.query(
       "SELECT COALESCE(sum(p.amount_minor),0)::text AS net FROM public.postings p WHERE p.accounting_entity_id=$1",
       [aeId]
