@@ -279,9 +279,10 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 41, "Expected all 41 forward-only migrations (0001..0041)");
+    assert.equal(appliedMigrations.length, 42, "Expected all 42 forward-only migrations (0001..0042)");
     assert.equal(appliedMigrations[39]?.filename, "0040_e4_m47_m49_sites_attachments_hardening.sql");
     assert.equal(appliedMigrations[40]?.filename, "0041_e4_m50_approval_workflows_hardening.sql");
+    assert.equal(appliedMigrations[41]?.filename, "0042_e4_m47_m49_durable_purge_and_site_locks.sql");
     assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
