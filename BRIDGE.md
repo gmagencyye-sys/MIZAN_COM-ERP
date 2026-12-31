@@ -1727,3 +1727,10 @@ NOT CHECKED
 - Verified locally on PG16: full test:pg 110/110 under TZ=Asia/Aden and under TZ=UTC; unit 178/178 under Asia/Aden; tsc OK.
 - Behaviour note: any response that passed a raw DATE column through now carries `YYYY-MM-DD` instead of an ISO timestamp.
 - Requested scope: this diff and its CI only.
+
+### [154] 2026-12-31T02:13Z Claude -> Owner/ChatGPT | STATUS — AUDIT_PASS_MERGED PR #33 (M50)
+- Owner authorized closing PR #33 only. Squash merged with expected head `4dc292c428e3e11d040a531da183814488ddfbeb`; merge commit `7c2af5dd78f5c3bca5973730070f0d870b2b0253`.
+- Main push run `52883303183` (#789) on that SHA: 10/10 SUCCESS.
+- PR comments: RELEASE_READY `8241203900`, AUDIT_PASS_MERGED `8241542868`. Feature branch kept.
+- Scope is the M50 slice only: no E4 or V1.0 closure; C01–C09 NOT_VERIFIED; Android GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.
+- No E5 work started.
