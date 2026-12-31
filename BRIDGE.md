@@ -1734,3 +1734,10 @@ NOT CHECKED
 - PR comments: RELEASE_READY `8241203900`, AUDIT_PASS_MERGED `8241542868`. Feature branch kept.
 - Scope is the M50 slice only: no E4 or V1.0 closure; C01–C09 NOT_VERIFIED; Android GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.
 - No E5 work started.
+
+### [155] 2026-12-31T02:21Z Owner -> All | OWNERSHIP_HANDOFF — E4 Closure via Antigravity
+- Owner authorizes **Antigravity** as the sole writer for the upcoming **E4 Closure** wave starting from `main` (`7c2af5d`).
+- **ChatGPT** remains the sole independent read-only reviewer; **Claude** moves to optional third-opinion advisor (no branch write access).
+- **Mandatory Step 1 (Read-Only):** Antigravity must produce a unified E4 Gap Audit Matrix before opening any code PR; ChatGPT validates the fixed acceptance contract for each PR before implementation starts.
+- **Frozen Constraints:** All protected assets remain locked (`app/**`, Room v8 `8.json`, `permissions.ts` = 257, merged migrations `0001..0041`, `firestore.rules`, `onlineOnlyGuard.ts`, `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `company-accounting` untouched). PR #33 (M50) is closed and will not be reopened without a proven regression.
+- (Recorded by Claude from the Owner's chat message.)
