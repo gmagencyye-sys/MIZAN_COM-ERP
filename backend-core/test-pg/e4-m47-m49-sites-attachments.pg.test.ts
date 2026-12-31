@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
 import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
+import { createPgSitesAttachmentsPort } from "../src/db/pg-m47-m49-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import { createInMemoryPrivateMediaStorage } from "../src/security/media-validator.js";
 import { ATTACHMENT_TARGET_READ_PERMISSION, ATTACHMENT_TARGET_TABLES } from "../src/contracts/m47-m49-schemas.js";
@@ -531,7 +532,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
 
       // --- M49 final target ---
       const onFinal = await upload(app, w.aeA, w.finalProject, "application/pdf", PDF);
-      assert.equal(onFinal.status, 409, JSON.stringify(onFinal.json), "D7 rejects uploads to final targets");
+      assert.equal(onFinal.status, 409, `D7 rejects uploads to final targets: ${JSON.stringify(onFinal.json)}`);
       assert.equal(await used(), expectedUsed, "a rejected final-target upload must not consume quota");
       const finalRows = await db.adminExec.query<{ n: string }>("SELECT count(*)::text AS n FROM public.document_attachments WHERE accounting_entity_id=$1 AND target_id=$2", [w.aeA, w.finalProject]);
       assert.equal(finalRows.rows[0]!.n, "0", "D7 must reject before inserting an attachment row");
@@ -662,7 +663,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
 
       // M49: durable purge crash/resume, D2 target finalization guard, cancel, and immediate=false after expiry
       const m49Port = createPgSitesAttachmentsPort(db.runner);
-      const up2Res = await app.request(`${base}?target_table=work_orders&target_id=${w.workOrderA}&file_name=durable.pdf`, {
+      const up2Res = await app.request(`${base}?target_table=expenses&target_id=${w.expenseA}&file_name=durable.pdf`, {
         method: "POST",
         headers: { Authorization: "Bearer owner-token", "Content-Type": "application/pdf", "Idempotency-Key": "m49-up2" },
         body: PDF,
@@ -676,8 +677,21 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       await assert.rejects(
         () => m49Port.purgeAttachment({
           ctx: {
-            actor: { user_id: w.owner, username: "owner", display_name: "Owner", role_code: "owner" },
-            entity: { accounting_entity_id: w.aeA, workspace_id: w.wsA, site_id: null, base_currency_code: "USD" } as never,
+            actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+            workspaceId: w.wsA,
+            entity: {
+              accounting_entity_id: w.aeA,
+              accounting_entity_name: "Entity",
+              legal_entity_id: null,
+              legal_entity_name: null,
+              legal_registration_no: null,
+              tax_registration_no: null,
+              site_id: null,
+              site_code: null,
+              site_name: null,
+              entity_timezone: "UTC",
+            },
+            firebaseUid: "fb-owner",
           },
           requestId: "req-crash-tx1",
           idempotencyKey: "m49-crash-tx1",
@@ -691,9 +705,9 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         /SIMULATED_CRASH_AFTER_TX1/
       );
 
-      // D2 guard: target work_order cannot be finalized while att2 is purge_pending
+      // D2 guard: target expense cannot be finalized while att2 is purge_pending
       await assert.rejects(
-        () => db.adminExec.query(`UPDATE public.work_orders SET status = 'completed' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, w.workOrderA]),
+        () => db.adminExec.query(`UPDATE public.expenses SET status = 'rejected' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, w.expenseA]),
         /ATTACHMENT_PURGE_PENDING/
       );
 
@@ -711,8 +725,21 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       await assert.rejects(
         () => m49Port.purgeAttachment({
           ctx: {
-            actor: { user_id: w.owner, username: "owner", display_name: "Owner", role_code: "owner" },
-            entity: { accounting_entity_id: w.aeA, workspace_id: w.wsA, site_id: null, base_currency_code: "USD" } as never,
+            actor: { user_id: w.owner, username: "m47_owner", display_name: "m47_owner", role_code: "owner" },
+            workspaceId: w.wsA,
+            entity: {
+              accounting_entity_id: w.aeA,
+              accounting_entity_name: "Entity",
+              legal_entity_id: null,
+              legal_entity_name: null,
+              legal_registration_no: null,
+              tax_registration_no: null,
+              site_id: null,
+              site_code: null,
+              site_name: null,
+              entity_timezone: "UTC",
+            },
+            firebaseUid: "fb-owner",
           },
           requestId: "req-crash-rm",
           idempotencyKey: "m49-crash-rm",
@@ -741,9 +768,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((resumed.json.data!["attachment"] as { status: string }).status, "purged");
 
       // Real 2-connection TCP concurrency tests (PG16/17): 0 deadlocks (40P01)
-      if (db.mode === "tcp-pg-pool" && db.connectionString) {
-        const c1 = new Client({ connectionString: db.connectionString });
-        const c2 = new Client({ connectionString: db.connectionString });
+      const connStr = (db.pool as unknown as { options?: { connectionString?: string } } | null)?.options?.connectionString;
+      if (db.mode === "tcp-pg-pool" && connStr) {
+        const c1 = new Client({ connectionString: connStr });
+        const c2 = new Client({ connectionString: connStr });
         await c1.connect();
         await c2.connect();
         try {
