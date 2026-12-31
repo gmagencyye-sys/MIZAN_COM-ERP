@@ -1758,3 +1758,14 @@ NOT CHECKED
 - **Deploy Note:** Apply migration `0042` together with the new backend-core server code simultaneously.
 - **Protected Assets:** Intact (`permissions.ts=257`, `FORCE RLS=152`, `0001..0041` untouched, `Room v8` SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, `company-accounting` untouched).
 - **NOT CHECKED:** Live production, `C01–C09`, Android parity (`ADR-023`), `company-accounting`.
+---
+
+### [158] OWNER_AUTHORIZED_RELEASE_READY — PR #34 (M47/M49 Hardening)
+- **Timestamp (UTC):** 2026-12-31T20:04:00Z
+- **PR:** #34 (`feat/pr34-e4-m47-m49-hardening`)
+- **Exact HEAD SHA:** `5074c73c95e8dc3928454e3230d1aed5d1c1a252`
+- **CI Run:** #813 (`53029206566`) — **10/10 SUCCESS**
+- **Authorship & Review Note:** The final fix (`pr34-m47-parent-guard.patch` — DB-level `SITE_HAS_ACTIVE_CHILDREN` guard) is from **Claude** without independent review, accepted by explicit **Owner decision**.
+- **Open Debt:** Site deactivation guards other than active children remain enforced in the server only.
+- **Deploy Note:** Migration `0042` MUST be deployed together with the new `backend-core` server code simultaneously.
+- **NOT CHECKED:** Live production, `C01–C09`, Android parity (`ADR-023`), `company-accounting`.
