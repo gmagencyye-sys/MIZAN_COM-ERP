@@ -1277,7 +1277,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         expectedVersion: 2,
         immediate: true,
         idempotencyKey: "m49-guard-purge-1",
-        requestHash: "guard-hash-1",
+        requestHash: "a".repeat(64),
         requestId: randomUUID(),
         removeFile: async () => {},
         afterTx1b: async () => {
