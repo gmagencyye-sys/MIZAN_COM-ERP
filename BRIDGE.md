@@ -1769,3 +1769,14 @@ NOT CHECKED
 - **Open Debt:** Site deactivation guards other than active children remain enforced in the server only.
 - **Deploy Note:** Migration `0042` MUST be deployed together with the new `backend-core` server code simultaneously.
 - **NOT CHECKED:** Live production, `C01–C09`, Android parity (`ADR-023`), `company-accounting`.
+---
+
+### [159] AUDIT_PASS_MERGED — PR #34 (M47/M49 Hardening)
+- **Timestamp (UTC):** 2026-12-31T20:11:00Z
+- **PR:** #34 (`feat/pr34-e4-m47-m49-hardening` -> `main`, Squash Merged by Owner authorization)
+- **PR Head SHA:** `5074c73c95e8dc3928454e3230d1aed5d1c1a252` (Run #813 / `53029206566` — **10/10 SUCCESS**)
+- **`main` Merge Commit SHA:** `19ae8b72d09542a745d6ed7b1dee7425e0190f5b`
+- **`main` CI Run:** #814 (`53030162528`) — **10/10 SUCCESS** (https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/53030162528)
+- **Protected Assets:** Intact (`permissions.ts=257`, `FORCE RLS=152`, `0001..0041` untouched, `Room v8` SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, `company-accounting` untouched).
+- **Carried-Forward Notes:** Final patch (`pr34-m47-parent-guard.patch`) from Claude without independent review (Owner decision); site deactivation guards other than active children remain server-enforced only; deploy migration `0042` and new `backend-core` server code simultaneously.
+- **Scope Boundary:** PR #34 (M47/M49 Web/Backend/PG hardening) is merged. **Wave E4 is NOT declared closed** (`M32–M34` / remaining E4 gaps, Android parity `ADR-023`, `C01–C09`, `TD-06`, `TD-07`, `AUD-09`, `M57` remain open).
