@@ -6123,7 +6123,7 @@ async function main() {
     const resumeBtn = m49LifeRow.getByTestId(`m49-purge-${m49LifeId}`);
     await resumeBtn.getByText(/Resume Purge|استئناف الإتلاف/).waitFor();
     await resumeBtn.click();
-    await checkerPage.getByTestId("m49-purge-confirm").getByText(/permanent and cannot be undone/i).waitFor();
+    await checkerPage.getByTestId("m49-purge-confirm").getByText(/permanent and cannot be undone|هذا الإجراء نهائي ولا يمكن التراجع عنه/i).waitFor();
     const [m49ResumeResp] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49LifeId}/purge`)),
       checkerPage.getByTestId("m49-confirm-purge").click(),
