@@ -1068,6 +1068,23 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         await c1.connect();
         await c2.connect();
         try {
+          const c1Pid = (await c1.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid;
+          const c2Pid = (await c2.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid;
+          const waitForBlockingPid = async (blockedPid: number, blockerPid: number): Promise<void> => {
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
+              const res = await db.pool.query<{ pids: number[] }>(
+                `SELECT pg_blocking_pids($1::int) AS pids`,
+                [blockedPid]
+              );
+              if ((res.rows[0]?.pids ?? []).includes(blockerPid)) {
+                return;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+            throw new Error(`Timed out waiting for pid ${blockerPid} to block pid ${blockedPid}`);
+          };
+
           await db.adminExec.query(`UPDATE public.entity_quotas SET max_sites = 50 WHERE accounting_entity_id = $1`, [w.aeA]);
           for (let iter = 0; iter < 5; iter += 1) {
             // 1) Operational site_id assignment vs deactivateSite (direction A: deactivate commits first -> assignment rejects SITE_INACTIVE, 0 40P01)
@@ -1089,8 +1106,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
                VALUES ($1,$2,$3,$4,'WH Race','active',false,1,$5,'Owner',$5,'Owner')`,
               [randomUUID(), w.aeA, raceSiteId, `M47-LOCK-WH-${iter}`, w.owner]
             );
+            const p2Rejected = assert.rejects(p2, /SITE_INACTIVE/);
+            await waitForBlockingPid(c2Pid, c1Pid);
             await c1.query("COMMIT");
-            await assert.rejects(() => p2, /SITE_INACTIVE/);
+            await p2Rejected;
             await c2.query("ROLLBACK");
 
             // 2) createSite(parent) vs deactivateSite(parent): deactivate commits first -> createSite rejects SITE_PARENT_INACTIVE (0 40P01)
@@ -1112,8 +1131,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
                VALUES ($1,$2,$3,'Child Race',$4,false,true,1)`,
               [randomUUID(), w.aeA, `M47-LOCK-CRACE-${iter}`, parentRaceId]
             );
+            const childInsertRejected = assert.rejects(childInsert, /SITE_PARENT_INACTIVE/);
+            await waitForBlockingPid(c2Pid, c1Pid);
             await c1.query("COMMIT");
-            await assert.rejects(() => childInsert, /SITE_PARENT_INACTIVE/);
+            await childInsertRejected;
             await c2.query("ROLLBACK");
 
             // Reverse direction 1: assignment commits first -> deactivateSite rejects 409 SITE_IN_USE (0 40P01)
@@ -1173,8 +1194,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
           await c2.query("BEGIN");
           await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
           const finalizeRace = c2.query(`UPDATE public.projects SET status='cancelled' WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, projectD2Id]);
+          const finalizeRaceRejected = assert.rejects(finalizeRace, /ATTACHMENT_PURGE_PENDING/);
+          await waitForBlockingPid(c2Pid, c1Pid);
           await c1.query("COMMIT");
-          await assert.rejects(() => finalizeRace, /ATTACHMENT_PURGE_PENDING/);
+          await finalizeRaceRejected;
           await c2.query("ROLLBACK");
 
           // Reverse direction 3: finalization commits first -> TX1 purge rejects 409
