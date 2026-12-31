@@ -712,7 +712,8 @@ async function main() {
       );
     };
 
-    const signedApiRequest = async (idToken, method, subPath, payload) => {
+    const signedApiRequest = async (idToken, method, subPath, payload, options = {}) => {
+      const { expectedVersion } = options;
       const fullPath = `/api/v1/entities/${aeId}${subPath}`;
       const headers = {
         Authorization: `Bearer ${idToken}`,
@@ -723,17 +724,20 @@ async function main() {
           method,
           path: fullPath,
           accountingEntityId: aeId,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
           payload,
         });
         headers["Content-Type"] = "application/json";
         headers["Idempotency-Key"] = `b3-e2e-${randomUUID()}`;
         headers["X-Request-Hash"] = requestHash;
-        body = JSON.stringify({
+        const envelope = {
           command_id: randomUUID(),
           execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
           schema_version: 1,
+          ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
           payload,
-        });
+        };
+        body = JSON.stringify(envelope);
       }
       const res = await fetch(`${apiBaseUrl}${fullPath}`, { method, headers, body });
       const json = await res.json().catch(() => ({}));
@@ -6124,14 +6128,26 @@ async function main() {
       `SELECT version FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
       [aeId, m49LifeId]
     );
+    const expectedDelVersion = Number(delVerRow.rows[0].version);
     const cancelDeletingRes = await signedApiRequest(
       checkerAuth.idToken,
       "POST",
       `/attachments/${m49LifeId}/purge/cancel`,
-      { expected_version: Number(delVerRow.rows[0].version) }
+      {},
+      { expectedVersion: expectedDelVersion }
     );
     assert.equal(cancelDeletingRes.status, 409, "M49 cancel purge in deleting stage must return 409");
     assert.equal(cancelDeletingRes.json?.error?.code, "CONFLICT");
+    assert.equal(cancelDeletingRes.json?.error?.conflict_reason, "ATTACHMENT_PURGE_DELETING");
+    const afterRejectedCancelDb = await pool.query(
+      `SELECT status, purge_stage, purge_token::text AS purge_token, version
+         FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
+      [aeId, m49LifeId]
+    );
+    assert.equal(afterRejectedCancelDb.rows[0]?.status, "purge_pending");
+    assert.equal(afterRejectedCancelDb.rows[0]?.purge_stage, "deleting");
+    assert.equal(afterRejectedCancelDb.rows[0]?.purge_token, lifeToken2);
+    assert.equal(Number(afterRejectedCancelDb.rows[0]?.version), expectedDelVersion);
     const resumeBtn = m49LifeRow.getByTestId(`m49-purge-${m49LifeId}`);
     await resumeBtn.getByText(/Resume Purge|استئناف الإتلاف/).waitFor();
     await resumeBtn.click();
