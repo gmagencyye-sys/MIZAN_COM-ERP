@@ -657,6 +657,34 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         /SITE_INACTIVE/
       );
 
+      // Direct SQL: a parent with an active child cannot be deactivated (DB guard, not only REST)
+      await db.adminExec.query(`UPDATE public.entity_quotas SET max_sites = 50 WHERE accounting_entity_id = $1`, [w.aeA]);
+      const guardParentId = randomUUID();
+      const guardChildId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active)
+         VALUES ($1,$2,'GUARD-P','Guard Parent',false,true)`,
+        [guardParentId, w.aeA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, parent_site_id, is_main, is_active)
+         VALUES ($1,$2,'GUARD-C','Guard Child',$3,false,true)`,
+        [guardChildId, w.aeA, guardParentId]
+      );
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.sites SET is_active = false WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, guardParentId]),
+        /SITE_HAS_ACTIVE_CHILDREN/
+      );
+      const guardRows = await db.adminExec.query<{ is_active: boolean }>(
+        `SELECT is_active FROM public.sites WHERE accounting_entity_id=$1 AND id = ANY($2::uuid[])`,
+        [w.aeA, [guardParentId, guardChildId]]
+      );
+      assert.deepEqual(guardRows.rows.map((r) => r.is_active), [true, true], "rejected deactivation must change nothing");
+      // Child first, then parent: the legitimate order still works.
+      for (const id of [guardChildId, guardParentId]) {
+        await db.adminExec.query(`UPDATE public.sites SET is_active = false WHERE accounting_entity_id=$1 AND id=$2`, [w.aeA, id]);
+      }
+
       // REST 409 SITE_INACTIVE and 404 SITE_NOT_FOUND
       const restInactiveWh = await command(app, "POST", `/api/v1/entities/${w.aeA}/warehouses`, w.aeA, "owner-token", {
         code: "WH-409", name: "WH 409", site_id: childId, allow_negative_stock: false,

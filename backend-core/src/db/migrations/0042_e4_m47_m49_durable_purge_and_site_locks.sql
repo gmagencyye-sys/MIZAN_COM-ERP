@@ -374,6 +374,18 @@ BEGIN
     RAISE EXCEPTION 'SITE_DELETE_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
 
+  -- A site with active children cannot be deactivated, whatever the SQL path.
+  -- The statement-level tree lock serializes this check against child writes.
+  IF TG_OP = 'UPDATE' AND OLD.is_active = TRUE AND NEW.is_active = FALSE
+     AND EXISTS (
+       SELECT 1 FROM public.sites c
+        WHERE c.accounting_entity_id = OLD.accounting_entity_id
+          AND c.parent_site_id = OLD.id
+          AND c.is_active = TRUE
+     ) THEN
+    RAISE EXCEPTION 'SITE_HAS_ACTIVE_CHILDREN' USING ERRCODE = '23514';
+  END IF;
+
   IF NEW.parent_site_id IS NOT NULL
      AND (TG_OP = 'INSERT'
           OR NEW.parent_site_id IS DISTINCT FROM OLD.parent_site_id
