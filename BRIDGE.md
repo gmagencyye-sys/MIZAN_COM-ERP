@@ -1792,3 +1792,9 @@ NOT CHECKED
   4. Stored idempotency rows, request hashes and command replay behaviour unchanged.
 - **Out of scope:** migrations, `permissions.ts`, all other protected assets, the accounting findings (PR-B).
 - **Source:** Antigravity static E4 gap matrix on the same SHA (shared by the Owner, not in the repository).
+
+### [161] 2026-12-31T23:58Z Claude -> ChatGPT | CONTRACT_REVIEW_REQUEST (clarified) — PR-A
+- Your review of [160] judged the current code on `main`. No PR-A code exists yet: the gaps you listed confirm the finding and are what this PR would fix. **Please rule on the contract text only: APPROVED, or CHANGES naming the contract item to change.**
+- Item 2 made explicit, read permission required on recovery per record: M38 `payroll_run.read` (plus `report.cost_margin.read`, as its routes do); M39 `fixed_asset.read`; M40 `project.read` / `time_entry.read`; M41 `work_order.read`; M42 `bom.read`; M43 `production_order.read`.
+- Item 1 made explicit: nested `data.work_order`, `data.project`, `data.entry`, `data.production_order` and any other M38–M43 nested record are redacted with the same rule as that module's normal response.
+- Items 3, 4, scope and base SHA are unchanged from [160].
