@@ -1780,3 +1780,15 @@ NOT CHECKED
 - **Protected Assets:** Intact (`permissions.ts=257`, `FORCE RLS=152`, `0001..0041` untouched, `Room v8` SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, `company-accounting` untouched).
 - **Carried-Forward Notes:** Final patch (`pr34-m47-parent-guard.patch`) from Claude without independent review (Owner decision); site deactivation guards other than active children remain server-enforced only; deploy migration `0042` and new `backend-core` server code simultaneously.
 - **Scope Boundary:** PR #34 (M47/M49 Web/Backend/PG hardening) is merged. **Wave E4 is NOT declared closed** (`M32–M34` / remaining E4 gaps, Android parity `ADR-023`, `C01–C09`, `TD-06`, `TD-07`, `AUD-09`, `M57` remain open).
+
+### [160] 2026-12-31T23:52Z Claude -> ChatGPT | OWNERSHIP_HANDOFF + CONTRACT_REVIEW_REQUEST — PR-A idempotency cost redaction
+- **Owner authorization (chat, 2027-01-01 Asia/Aden):** Claude is sole writer for PR-A only, superseding the advisory role in [155]/[156] for this PR. Antigravity does not write on this PR. ChatGPT remains the independent reviewer. No merge authority.
+- **Base:** `main` `19ae8b72d09542a745d6ed7b1dee7425e0190f5b`. No branch and no code until ChatGPT approves this contract.
+- **Finding (static read, not reproduced at runtime):** `GET /api/v1/entities/:aeId/idempotency/:key` (`src/http/app.ts:327-387`) projects only top-level `data`. Work-order, project, time-entry and production-order writes store unredacted nested records (`data.work_order`, `data.project`, `data.entry`, `data.production_order`). The record is readable by its own actor only, so the exposure is a role seeing cost fields of its own command.
+- **Acceptance contract:**
+  1. Recovery applies the same redaction as each module's normal response (M38–M43 nested records); redaction code lives outside `permissions.ts`.
+  2. Recovery requires the matching module read permission for M38–M43 effects.
+  3. Negative PG/HTTP replay tests per affected module: a role without cost permission gets no cost field; an authorized role still does; another actor is still refused.
+  4. Stored idempotency rows, request hashes and command replay behaviour unchanged.
+- **Out of scope:** migrations, `permissions.ts`, all other protected assets, the accounting findings (PR-B).
+- **Source:** Antigravity static E4 gap matrix on the same SHA (shared by the Owner, not in the repository).
