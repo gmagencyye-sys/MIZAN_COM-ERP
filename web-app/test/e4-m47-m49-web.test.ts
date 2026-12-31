@@ -87,11 +87,11 @@ test("D8 keeps M47 and M49 implemented in the Web universal registry", () => {
 
 test("M49 action visibility requires attachment.delete and owner/admin for purge", () => {
   const viewer = getAttachmentActionVisibility(new Set(["attachment.read"]), "viewer", "active");
-  assert.deepEqual(viewer, { canDownload: true, canArchive: false, canPurge: false });
+  assert.deepEqual(viewer, { canDownload: true, canArchive: false, canPurge: false, canCancelPurge: false });
   const operator = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "operator", "archived");
-  assert.deepEqual(operator, { canDownload: true, canArchive: false, canPurge: false });
+  assert.deepEqual(operator, { canDownload: true, canArchive: false, canPurge: false, canCancelPurge: false });
   const owner = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "owner", "archived");
-  assert.deepEqual(owner, { canDownload: true, canArchive: false, canPurge: true });
+  assert.deepEqual(owner, { canDownload: true, canArchive: false, canPurge: true, canCancelPurge: false });
 });
 
 test("M47 site edit preserves code, name and selected parent and explicitly reactivates only on transition", () => {
@@ -134,4 +134,22 @@ test("M49 purge confirmation copy is explicit in Arabic and English", () => {
   assert.match(ar.description, /نهائي ولا يمكن التراجع عنه/);
   assert.equal(ar.confirm, "أؤكد الإتلاف النهائي");
   assert.equal(ar.cancel, "إلغاء");
+});
+
+test("M49 purge_pending shows Resume Purge and Cancel Purge only during requested stage for owner/admin", () => {
+  const reqOwner = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "owner", "purge_pending", "requested");
+  assert.deepEqual(reqOwner, { canDownload: true, canArchive: false, canPurge: true, canCancelPurge: true });
+  const delOwner = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "owner", "purge_pending", "deleting");
+  assert.deepEqual(delOwner, { canDownload: true, canArchive: false, canPurge: true, canCancelPurge: false });
+  const op = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "operator", "purge_pending", "requested");
+  assert.deepEqual(op, { canDownload: true, canArchive: false, canPurge: false, canCancelPurge: false });
+});
+
+test("M47/M49 Web source preserves edit form state on error and saves edits before deactivation", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const src = readFileSync(resolve(process.cwd(), "src/components/e4/SitesAttachmentsView.tsx"), "utf8");
+  assert.match(src, /if \(result\.ok\) setEditingSite\(null\)/);
+  assert.match(src, /if \(fieldsChanged\)/);
+  assert.match(src, /cancelAttachmentPurge/);
 });

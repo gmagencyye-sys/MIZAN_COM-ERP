@@ -69,11 +69,18 @@ export function getPurgeConfirmationCopy(locale: LocaleCode) {
       };
 }
 
-export function getAttachmentActionVisibility(permissions: ReadonlySet<string>, actorRoleCode: string | null, status: M49AttachmentRecord["status"]) {
+export function getAttachmentActionVisibility(
+  permissions: ReadonlySet<string>,
+  actorRoleCode: string | null,
+  status: M49AttachmentRecord["status"],
+  purgeStage: M49AttachmentRecord["purge_stage"] = null
+) {
+  const isOwnerOrAdmin = actorRoleCode === "owner" || actorRoleCode === "admin";
   return {
     canDownload: permissions.has("attachment.read") && status !== "purged",
     canArchive: permissions.has("attachment.delete") && status === "active",
-    canPurge: permissions.has("attachment.delete") && (actorRoleCode === "owner" || actorRoleCode === "admin") && status === "archived",
+    canPurge: permissions.has("attachment.delete") && isOwnerOrAdmin && (status === "archived" || status === "purge_pending"),
+    canCancelPurge: permissions.has("attachment.delete") && isOwnerOrAdmin && status === "purge_pending" && purgeStage === "requested",
   };
 }
 
@@ -81,6 +88,7 @@ const statusLabel = (status: M49AttachmentRecord["status"], isAr: boolean) => {
   const values = {
     active: ["نشط", "Active"],
     archived: ["مؤرشف", "Archived"],
+    purge_pending: ["جاري الإتلاف النهائي", "Purge Pending"],
     purged: ["محذوف نهائياً", "Purged"],
   } as const;
   return values[status][isAr ? 0 : 1];
@@ -194,18 +202,42 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
     if (!editingSite || !isOnline || busy || !editSiteCode.trim() || !editSiteName.trim()) return;
     setBusy(true);
     try {
+      const trimmedCode = editSiteCode.trim();
+      const trimmedName = editSiteName.trim();
+      const nextParent = editParentId || null;
+      const fieldsChanged =
+        trimmedCode !== editingSite.code ||
+        trimmedName !== editingSite.display_name ||
+        nextParent !== editingSite.parent_site_id;
+
       if (!editSiteActive && editingSite.is_active) {
         if (!canDeactivateSite) { setError(isAr ? "ليست لديك صلاحية تعطيل الفرع." : "You do not have permission to deactivate this site."); return; }
-        const result = await apiClient.deactivateSite(aeId, editingSite.id, editingSite.version);
+        let targetVersion = editingSite.version;
+        if (fieldsChanged) {
+          const updRes = await apiClient.updateSite(aeId, editingSite.id, buildSiteEditPayload({
+            code: trimmedCode, displayName: trimmedName, parentSiteId: editParentId,
+            active: true, wasActive: true,
+          }), targetVersion);
+          if (!updRes.ok) {
+            showResult(false, updRes.errorMessage);
+            return;
+          }
+          if (updRes.data?.site) {
+            setEditingSite(updRes.data.site);
+            targetVersion = updRes.data.site.version;
+          }
+        }
+        const result = await apiClient.deactivateSite(aeId, editingSite.id, targetVersion);
         showResult(result.ok, result.errorMessage);
+        if (result.ok) setEditingSite(null);
       } else {
         const result = await apiClient.updateSite(aeId, editingSite.id, buildSiteEditPayload({
-          code: editSiteCode.trim(), displayName: editSiteName.trim(), parentSiteId: editParentId,
+          code: trimmedCode, displayName: trimmedName, parentSiteId: editParentId,
           active: editSiteActive, wasActive: editingSite.is_active,
         }), editingSite.version);
         showResult(result.ok, result.errorMessage);
+        if (result.ok) setEditingSite(null);
       }
-      setEditingSite(null);
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); }
     finally { setBusy(false); }
   };
@@ -388,7 +420,7 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
           )}
           <div className="space-y-2">
             {attachments.map((attachment) => {
-              const actions = getAttachmentActionVisibility(permissions, tenantContext.actorRoleCode, attachment.status);
+              const actions = getAttachmentActionVisibility(permissions, tenantContext.actorRoleCode, attachment.status, attachment.purge_stage ?? null);
               return (
                 <article key={attachment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-800 p-3" data-testid={`m49-attachment-${attachment.id}`}>
                   <div className="min-w-0">
@@ -398,7 +430,15 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
                   <div className="flex flex-wrap gap-2">
                     {actions.canDownload && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void download(attachment)}>{isAr ? "تنزيل" : "Download"}</button>}
                     {actions.canArchive && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void archive(attachment)}>{isAr ? "أرشفة" : "Archive"}</button>}
-                    {actions.canPurge && <button type="button" className={button} data-testid={`m49-purge-${attachment.id}`} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{isAr ? "إتلاف نهائي" : "Purge"}</button>}
+                    {actions.canPurge && <button type="button" className={button} data-testid={`m49-purge-${attachment.id}`} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{attachment.status === "purge_pending" ? (isAr ? "استئناف الإتلاف" : "Resume Purge") : (isAr ? "إتلاف نهائي" : "Purge")}</button>}
+                    {actions.canCancelPurge && <button type="button" className={button} data-testid={`m49-cancel-purge-${attachment.id}`} disabled={!isOnline || busy} onClick={() => void (async () => {
+                      setBusy(true);
+                      try {
+                        const result = await apiClient.cancelAttachmentPurge(aeId, attachment.id, attachment.version);
+                        showResult(result.ok, result.errorMessage);
+                      } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); }
+                      finally { setBusy(false); }
+                    })()}>{isAr ? "إلغاء الإتلاف" : "Cancel Purge"}</button>}
                   </div>
                 </article>
               );

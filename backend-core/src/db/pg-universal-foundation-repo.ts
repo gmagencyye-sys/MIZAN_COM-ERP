@@ -964,8 +964,8 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
         { accountingEntityId, workspaceId, principalId: actorPrincipalId },
         async (tx) => {
           if (payload.scope_type === "SITE" && payload.site_id) {
-            const siteRes = await tx.query<{ id: string }>(
-              `SELECT id FROM public.sites WHERE id = $1 AND accounting_entity_id = $2`,
+            const siteRes = await tx.query<{ is_active: boolean }>(
+              `SELECT is_active FROM public.sites WHERE id = $1 AND accounting_entity_id = $2 FOR SHARE`,
               [payload.site_id, accountingEntityId]
             );
             if (!siteRes.rows[0]) {
@@ -973,6 +973,13 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
                 404,
                 "NOT_FOUND",
                 "Site does not exist in this accounting entity."
+              );
+            }
+            if (!siteRes.rows[0].is_active) {
+              throw new UniversalFoundationError(
+                409,
+                "SITE_INACTIVE",
+                "Referenced site is inactive."
               );
             }
           }

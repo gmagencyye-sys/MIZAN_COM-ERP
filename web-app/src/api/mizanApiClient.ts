@@ -76,7 +76,8 @@ export interface M49AttachmentRecord {
   readonly mime_type: string;
   readonly size_bytes: string;
   readonly sha256_hex: string;
-  readonly status: "active" | "archived" | "purged";
+  readonly status: "active" | "archived" | "purge_pending" | "purged";
+  readonly purge_stage?: "requested" | "deleting" | null;
   readonly version: number;
   readonly uploaded_at_utc: string;
   readonly archived_at_utc: string | null;
@@ -5688,6 +5689,12 @@ export class MizanWebApiClient {
   purgeAttachment(aeId: string, attachmentId: string, expectedVersion: number, immediate: boolean) {
     return this.requestJson<{ reclaimed_bytes: string; attachment: M49AttachmentRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments/${encodeURIComponent(attachmentId)}/purge`, {
       accountingEntityId: aeId, payload: { immediate }, expectedVersion, wrapCommandEnvelope: true,
+    });
+  }
+
+  cancelAttachmentPurge(aeId: string, attachmentId: string, expectedVersion: number) {
+    return this.requestJson<{ attachment: M49AttachmentRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/attachments/${encodeURIComponent(attachmentId)}/purge/cancel`, {
+      accountingEntityId: aeId, payload: {}, expectedVersion, wrapCommandEnvelope: true,
     });
   }
 }

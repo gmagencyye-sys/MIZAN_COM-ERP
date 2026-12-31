@@ -90,6 +90,8 @@ export function canReadInventoryCost(role: RoleCode): boolean {
   return hasPermission(role, "item.cost.read") || hasPermission(role, "fifo_layer.cost.read");
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 export function mapP2pPgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   if (err instanceof AccountingConstraintError) throw err;
@@ -98,6 +100,9 @@ export function mapP2pPgError(err: unknown): never {
   const throwMapped = (apiErr: MizanApiError): never => {
     throw attachInternalErrorDiagnostic(apiErr, err);
   };
+
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throwMapped(siteErr);
 
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "";

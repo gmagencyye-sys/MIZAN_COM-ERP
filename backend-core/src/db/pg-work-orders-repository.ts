@@ -21,6 +21,7 @@ import {
   type PgTxClient,
 } from "./pg-p2p-helpers.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+import { mapSitePgError } from "./pg-site-error.js";
 import type {
   MizanWorkOrdersPersistencePort,
   WorkOrderLookupCostCenterItem,
@@ -69,6 +70,8 @@ function conflict(message: string, reason: string): MizanApiError {
 }
 
 function mapWorkOrderPgError(err: unknown): never {
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw siteErr;
   const pgErr = err as { message?: string };
   const msg = pgErr?.message ?? "";
   if (msg.includes("WORK_ORDER_FINALIZED_IMMUTABLE") || msg.includes("WORK_ORDER_DELETE_FORBIDDEN")) {
@@ -224,12 +227,14 @@ async function verifySiteInTx(
 ): Promise<void> {
   if (!siteId) return;
   const r = await tx.query<{ is_active: boolean }>(
-    `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+    `SELECT is_active FROM public.sites WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE`,
     [aeId, siteId]
   );
   if (!r.rows[0]) {
     throw new MizanApiError("VALIDATION_FAILED", "Referenced site_id does not exist in this entity.", {
-      field_errors: [{ path: "payload.site_id", code: "NOT_FOUND_OR_FORBIDDEN", message: "Site not found." }],
+      field_errors: [
+        { path: "payload.site_id", code: "NOT_FOUND_OR_FORBIDDEN", message: "Site not found." },
+      ],
     });
   }
   if (!r.rows[0].is_active) {

@@ -89,7 +89,7 @@ export function buildSitesAttachmentsPaths(): Json {
         ae,
         query("target_table", { type: "string", enum: [...ATTACHMENT_TARGET_TABLES] }),
         query("target_id", uuid),
-        query("status", { type: "string", enum: ["active", "archived", "purged"] }),
+        query("status", { type: "string", enum: ["active", "archived", "purge_pending", "purged"] }),
       ], ok("Attachments and storage usage")),
       post: op("uploadAttachment", "Upload a PDF, JPEG, PNG or WebP of at most 10485760 bytes as a raw body (M49)", [
         ae,
@@ -110,9 +110,14 @@ export function buildSitesAttachmentsPaths(): Json {
         ok("Attachment archived"), command(object({}), true)),
     },
     "/entities/{aeId}/attachments/{attachmentId}/purge": {
-      post: op("purgeAttachment", "Destroy the file of an archived attachment and reclaim storage once, owner or admin (M49)",
+      post: op("purgeAttachment", "Destroy the file of an archived attachment (or resume a purge_pending attachment) and reclaim storage once, owner or admin (M49)",
         [ae, attachment, ...writeHeaders], ok("Attachment purged"),
         command(object({ immediate: { type: "boolean" } }, ["immediate"]), true)),
+    },
+    "/entities/{aeId}/attachments/{attachmentId}/purge/cancel": {
+      post: op("cancelAttachmentPurge", "Cancel a pending attachment purge before physical deletion starts, owner or admin (M49)",
+        [ae, attachment, ...writeHeaders], ok("Attachment purge cancelled"),
+        command(object({}), true)),
     },
   };
 }

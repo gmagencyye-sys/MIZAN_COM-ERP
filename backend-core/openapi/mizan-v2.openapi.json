@@ -30748,6 +30748,7 @@
               "enum": [
                 "active",
                 "archived",
+                "purge_pending",
                 "purged"
               ]
             }
@@ -31042,7 +31043,7 @@
     "/entities/{aeId}/attachments/{attachmentId}/purge": {
       "post": {
         "operationId": "purgeAttachment",
-        "summary": "Destroy the file of an archived attachment and reclaim storage once, owner or admin (M49)",
+        "summary": "Destroy the file of an archived attachment (or resume a purge_pending attachment) and reclaim storage once, owner or admin (M49)",
         "parameters": [
           {
             "name": "aeId",
@@ -31135,6 +31136,111 @@
         "responses": {
           "200": {
             "description": "Attachment purged"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found in this accounting entity"
+          },
+          "409": {
+            "description": "Version, state, limit or idempotency conflict"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/attachments/{attachmentId}/purge/cancel": {
+      "post": {
+        "operationId": "cancelAttachmentPurge",
+        "summary": "Cancel a pending attachment purge before physical deletion starts, owner or admin (M49)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command_id",
+                  "execution_mode",
+                  "schema_version",
+                  "payload",
+                  "expected_version"
+                ],
+                "properties": {
+                  "command_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "execution_mode": {
+                    "type": "string",
+                    "enum": [
+                      "CLOUD_LINKED_ONLINE_CENTRAL"
+                    ]
+                  },
+                  "schema_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "payload": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Attachment purge cancelled"
           },
           "403": {
             "description": "Forbidden"

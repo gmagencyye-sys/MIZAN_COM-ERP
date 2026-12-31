@@ -58,4 +58,6 @@ export const PurgeAttachmentPayloadSchema = z.strictObject({
   immediate: z.boolean(),
 });
 
+export const CancelAttachmentPurgePayloadSchema = z.strictObject({});
+
 export const ATTACHMENT_RETENTION_DAYS = 30;

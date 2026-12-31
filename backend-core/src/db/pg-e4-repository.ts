@@ -140,8 +140,12 @@ async function appendE4Audit(
   );
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapE4PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw siteErr;
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "PostgreSQL operation failed.";
   const code = pgErr?.code ?? "";

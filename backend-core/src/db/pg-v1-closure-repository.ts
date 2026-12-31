@@ -58,8 +58,12 @@ function digestJson(obj: unknown): string {
   return createHash("sha256").update(JSON.stringify(obj), "utf8").digest("hex");
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapClosurePgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw attachInternalErrorDiagnostic(siteErr, err);
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const code = pgErr?.code ?? "";
   const msg = pgErr?.message ?? "";

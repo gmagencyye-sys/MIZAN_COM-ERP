@@ -26,6 +26,8 @@ function notFound(resource: string): MizanApiError {
   return new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `${resource} not found.`, { resource_type: resource });
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 const DB_CONFLICTS: ReadonlyArray<readonly [string, string, string]> = [
   ["SITE_HIERARCHY_CYCLE", "Parent site would create a hierarchy cycle.", "SITE_HIERARCHY_CYCLE"],
   ["chk_sites_parent_not_self", "A site cannot be its own parent.", "SITE_HIERARCHY_CYCLE"],
@@ -34,12 +36,16 @@ const DB_CONFLICTS: ReadonlyArray<readonly [string, string, string]> = [
   ["sites_accounting_entity_id_code_key", "Site code already exists.", "SITE_CODE_EXISTS"],
   ["ATTACHMENT_TARGET_FINAL", "Attachments of a posted or final document cannot be changed.", "ATTACHMENT_TARGET_FINAL"],
   ["ATTACHMENT_NOT_RECLAIMABLE", "Attachment is not reclaimable.", "ATTACHMENT_NOT_RECLAIMABLE"],
+  ["ATTACHMENT_PURGE_LEASE_MISMATCH", "Attachment purge lease token mismatch.", "ATTACHMENT_PURGE_LEASE_MISMATCH"],
+  ["ATTACHMENT_PURGE_LEASE_EXPIRED", "Attachment purge lease has expired.", "ATTACHMENT_PURGE_LEASE_EXPIRED"],
   ["ATTACHMENT_PURGED_IMMUTABLE", "A purged attachment cannot be modified.", "ATTACHMENT_PURGED"],
   ["QUOTA_LIMIT_EXCEEDED", "Storage quota exceeded.", "STORAGE_QUOTA_EXCEEDED"],
 ];
 
 function mapPgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw siteErr;
   const e = err as { message?: string; constraint?: string };
   const text = `${e?.message ?? ""} ${e?.constraint ?? ""}`;
   for (const [needle, message, reason] of DB_CONFLICTS) {
@@ -86,6 +92,7 @@ interface AttachmentRow {
   size_bytes: string;
   sha256_hex: string;
   status: AttachmentRecord["status"];
+  purge_stage: AttachmentRecord["purge_stage"];
   version: number;
   storage_key: string;
   uploaded_at_utc: unknown;
@@ -95,7 +102,7 @@ interface AttachmentRow {
 }
 
 const ATTACHMENT_COLUMNS = `id, target_table, target_id, file_name, mime_type, size_bytes::text AS size_bytes, sha256_hex,
-  status, version, storage_key, uploaded_at_utc, archived_at_utc, purge_after_utc, purged_at_utc`;
+  status, purge_stage, version, storage_key, uploaded_at_utc, archived_at_utc, purge_after_utc, purged_at_utc`;
 
 const optionalTs = (v: unknown): string | null => (v ? normalizeIsoTs(v) : null);
 
@@ -109,6 +116,7 @@ function mapAttachment(r: AttachmentRow): AttachmentRecord {
     size_bytes: String(r.size_bytes),
     sha256_hex: r.sha256_hex,
     status: r.status,
+    purge_stage: r.purge_stage ?? null,
     version: Number(r.version),
     uploaded_at_utc: normalizeIsoTs(r.uploaded_at_utc),
     archived_at_utc: optionalTs(r.archived_at_utc),
@@ -262,6 +270,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
     async createSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
         const quota = await lockQuota(tx, aeId);
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const count = await tx.query<{ n: string }>(
           "SELECT count(*)::text AS n FROM public.sites WHERE accounting_entity_id = $1 AND is_active",
           [aeId]
@@ -285,9 +294,9 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
 
     async updateSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
-        // Match createSite's quota -> tree lock order; never invert it during reactivation.
+        // Strict lock order: w0a_quota -> m47_site_tree (global shared, entity) -> sites row locks.
         const quota = p.payload.is_active === true ? await lockQuota(tx, aeId) : null;
-        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`m47_site_tree:${aeId}`]);
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
         if (!current.is_active && p.payload.is_active !== true) throw conflict("Inactive sites can only be reactivated explicitly.", "SITE_INACTIVE");
         const parent = p.payload.parent_site_id;
@@ -331,6 +340,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
 
     async deactivateSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
         if (!current.is_active) throw conflict("Site is already inactive.", "SITE_INACTIVE");
         if (current.is_main) throw conflict("The main site cannot be deactivated.", "SITE_IS_MAIN");
@@ -469,24 +479,139 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
     },
 
     async purgeAttachment(p) {
-      const res = await write<{ attachment: AttachmentRecord; reclaimed_bytes: string }>(p, async (tx, aeId) => {
-        await lockQuota(tx, aeId); // same lock order as upload and as the reclaim function
-        const row = await lockAttachment(tx, aeId, p.attachmentId, p.expectedVersion);
-        if (row.status !== "archived") throw conflict("Only archived attachments can be purged.", "ATTACHMENT_NOT_ARCHIVED");
-        await assertTargetOpen(tx, aeId, row);
-        if (!p.immediate) {
-          const due = await tx.query<{ due: boolean }>(
-            "SELECT purge_after_utc <= now() AS due FROM public.document_attachments WHERE accounting_entity_id = $1 AND id = $2",
-            [aeId, p.attachmentId]
-          );
-          if (!due.rows[0]?.due) throw conflict("Retention period has not ended.", "ATTACHMENT_RETENTION_ACTIVE");
+      type Phase1Result =
+        | { readonly kind: "replayed"; readonly data: { readonly attachment: AttachmentRecord; readonly reclaimed_bytes: string } }
+        | { readonly kind: "proceed"; readonly storageKey: string; readonly purgeToken: string };
+
+      const phase1 = await inTx(p.ctx, async (tx, aeId): Promise<Phase1Result> => {
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`idem:${aeId}:${p.idempotencyKey}`]);
+        const cached = await lookupIdempotencyInTx(tx, aeId, p.idempotencyKey, p.requestHash, p.ctx.actor.user_id);
+        if (cached) {
+          return {
+            kind: "replayed",
+            data: cached.body["data"] as { attachment: AttachmentRecord; reclaimed_bytes: string },
+          };
         }
-        // The file is destroyed before any byte is released. A later rollback leaves the row
-        // archived and the retry deletes a missing file (no-op), then reclaims exactly once.
-        await p.removeFile(row.storage_key);
+
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`m49_purge:${aeId}:${p.attachmentId}`]);
+        await lockQuota(tx, aeId);
+
+        const r = await tx.query<
+          AttachmentRow & {
+            purge_lease_expires_at_utc: unknown;
+            purge_request_idempotency_key: string | null;
+            purge_request_hash: string | null;
+          }
+        >(
+          `SELECT ${ATTACHMENT_COLUMNS}, purge_lease_expires_at_utc, purge_request_idempotency_key, purge_request_hash
+             FROM public.document_attachments
+            WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+          [aeId, p.attachmentId]
+        );
+        const row = r.rows[0];
+        if (!row) throw notFound("attachment");
+        if (row.status === "purged") throw conflict("Attachment has already been purged.", "ATTACHMENT_PURGED");
+        if (row.status === "active") throw conflict("Only archived attachments can be purged.", "ATTACHMENT_NOT_ARCHIVED");
+
+        if (row.status === "archived") {
+          if (Number(row.version) !== p.expectedVersion) {
+            throw new MizanApiError("CONFLICT", "Attachment was modified by another request.", { conflict_reason: "VERSION_CONFLICT" }, Number(row.version));
+          }
+          await assertTargetOpen(tx, aeId, row);
+          if (!p.immediate) {
+            const due = await tx.query<{ due: boolean }>(
+              "SELECT purge_after_utc <= now() AS due FROM public.document_attachments WHERE accounting_entity_id = $1 AND id = $2",
+              [aeId, p.attachmentId]
+            );
+            if (!due.rows[0]?.due) throw conflict("Retention period has not ended.", "ATTACHMENT_RETENTION_ACTIVE");
+          }
+          const purgeToken = randomUUID();
+          await tx.query(
+            `UPDATE public.document_attachments
+                SET status = 'purge_pending',
+                    purge_stage = 'requested',
+                    purge_token = $3::uuid,
+                    purge_lease_expires_at_utc = now() + interval '30 seconds',
+                    purge_requested_at_utc = now(),
+                    purge_requested_by_user_id = $4::uuid,
+                    purge_request_idempotency_key = $5,
+                    purge_request_hash = $6,
+                    version = version + 1
+              WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, p.attachmentId, purgeToken, p.ctx.actor.user_id, p.idempotencyKey, p.requestHash]
+          );
+          await audit(
+            tx, p, aeId, "attachment.purge_requested", "document_attachments", row.id, row.file_name,
+            `Requested purge for ${row.file_name}`
+          );
+          return { kind: "proceed", storageKey: row.storage_key, purgeToken };
+        }
+
+        // status === "purge_pending": enforce idempotency key/hash immutability regardless of lease expiry
+        if (row.purge_request_idempotency_key === p.idempotencyKey && row.purge_request_hash !== p.requestHash) {
+          throw new MizanApiError("IDEMPOTENCY_CONFLICT", "Idempotency-Key reused with different payload.");
+        }
+        const leaseActive = await tx.query<{ active: boolean }>(
+          "SELECT (purge_lease_expires_at_utc IS NOT NULL AND purge_lease_expires_at_utc > now()) AS active FROM public.document_attachments WHERE accounting_entity_id = $1 AND id = $2",
+          [aeId, p.attachmentId]
+        );
+        if (leaseActive.rows[0]?.active) {
+          throw conflict("Attachment purge is already in progress.", "ATTACHMENT_PURGE_IN_PROGRESS");
+        }
+        if (Number(row.version) !== p.expectedVersion) {
+          throw new MizanApiError("CONFLICT", "Attachment was modified by another request.", { conflict_reason: "VERSION_CONFLICT" }, Number(row.version));
+        }
+
+        const purgeToken = randomUUID();
+        await tx.query(
+          `UPDATE public.document_attachments
+              SET purge_token = $3::uuid,
+                  purge_lease_expires_at_utc = now() + interval '30 seconds',
+                  purge_request_idempotency_key = $4,
+                  purge_request_hash = $5,
+                  version = version + 1
+            WHERE accounting_entity_id = $1 AND id = $2`,
+          [aeId, p.attachmentId, purgeToken, p.idempotencyKey, p.requestHash]
+        );
+        await audit(
+          tx, p, aeId, "attachment.purge_resumed", "document_attachments", row.id, row.file_name,
+          `Resumed pending purge for ${row.file_name}`
+        );
+        return { kind: "proceed", storageKey: row.storage_key, purgeToken };
+      });
+
+      if (phase1.kind === "replayed") return phase1.data;
+      if (p.afterTx1) await p.afterTx1();
+
+      // TX1b: mark purge_stage = 'deleting' and renew lease before touching physical storage
+      await inTx(p.ctx, async (tx, aeId) => {
+        const upd = await tx.query(
+          `UPDATE public.document_attachments
+              SET purge_stage = 'deleting',
+                  purge_lease_expires_at_utc = now() + interval '30 seconds'
+            WHERE accounting_entity_id = $1 AND id = $2 AND status = 'purge_pending' AND purge_token = $3::uuid`,
+          [aeId, p.attachmentId, phase1.purgeToken]
+        );
+        if ((upd.rowCount ?? 0) !== 1) {
+          throw conflict("Attachment purge lease is no longer active.", "ATTACHMENT_PURGE_LEASE_MISMATCH");
+        }
+      });
+      if (p.afterTx1b) await p.afterTx1b();
+
+      // Phase 2: idempotent physical file deletion (missing file is treated as success)
+      await p.removeFile(phase1.storageKey);
+      if (p.afterRemoveFile) await p.afterRemoveFile();
+
+      // TX2: reclaim quota and transition purge_pending -> purged
+      const phase2 = await inTx(p.ctx, async (tx, aeId) => {
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`idem:${aeId}:${p.idempotencyKey}`]);
+        const cached = await lookupIdempotencyInTx(tx, aeId, p.idempotencyKey, p.requestHash, p.ctx.actor.user_id);
+        if (cached) {
+          return cached.body["data"] as { attachment: AttachmentRecord; reclaimed_bytes: string };
+        }
         const reclaim = await tx.query<{ released: string }>(
-          "SELECT public.fn_m49_reclaim_attachment($1::uuid)::text AS released",
-          [p.attachmentId]
+          "SELECT public.fn_m49_reclaim_attachment_with_token($1::uuid, $2::uuid)::text AS released",
+          [p.attachmentId, phase1.purgeToken]
         );
         const after = await tx.query<AttachmentRow>(
           `SELECT ${ATTACHMENT_COLUMNS} FROM public.document_attachments WHERE accounting_entity_id = $1 AND id = $2`,
@@ -494,11 +619,45 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
         );
         const attachment = mapAttachment(after.rows[0]!);
         const released = reclaim.rows[0]!.released;
-        await audit(tx, p, aeId, "attachment.purged", "document_attachments", attachment.id, attachment.file_name,
-          `Purged ${attachment.file_name}; reclaimed ${released} bytes`);
-        return { resourceId: attachment.id, data: { attachment, reclaimed_bytes: released } };
+        await audit(
+          tx, p, aeId, "attachment.purged", "document_attachments", attachment.id, attachment.file_name,
+          `Purged ${attachment.file_name}; reclaimed ${released} bytes`
+        );
+        const data = { attachment, reclaimed_bytes: released };
+        await saveIdempotencyInTx(tx, aeId, p.idempotencyKey, p.requestHash, attachment.id, { data }, p.ctx.actor.user_id);
+        return data;
       });
-      return res.data;
+      return phase2;
+    },
+
+    async cancelAttachmentPurge(p) {
+      const res = await write<{ attachment: AttachmentRecord }>(p, async (tx, aeId) => {
+        const row = await lockAttachment(tx, aeId, p.attachmentId, p.expectedVersion);
+        if (row.status !== "purge_pending") {
+          throw conflict("Only pending attachment purges can be cancelled.", "ATTACHMENT_NOT_PURGE_PENDING");
+        }
+        if (row.purge_stage !== "requested") {
+          throw conflict("Cannot cancel purge after physical deletion has started.", "ATTACHMENT_PURGE_DELETING");
+        }
+        const upd = await tx.query<AttachmentRow>(
+          `UPDATE public.document_attachments
+              SET status = 'archived',
+                  purge_stage = NULL,
+                  purge_token = NULL,
+                  purge_lease_expires_at_utc = NULL,
+                  version = version + 1
+            WHERE accounting_entity_id = $1 AND id = $2
+            RETURNING ${ATTACHMENT_COLUMNS}`,
+          [aeId, p.attachmentId]
+        );
+        const attachment = mapAttachment(upd.rows[0]!);
+        await audit(
+          tx, p, aeId, "attachment.purge_cancelled", "document_attachments", attachment.id, attachment.file_name,
+          `Cancelled pending purge for ${attachment.file_name}`
+        );
+        return { resourceId: attachment.id, data: { attachment } };
+      });
+      return res.data.attachment;
     },
   };
 }

@@ -170,8 +170,12 @@ export async function withPrincipalAppTransaction<T>(
   });
 }
 
+import { mapSitePgError } from "./pg-site-error.js";
+
 function mapPgErrorToMizanApiError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  const siteErr = mapSitePgError(err);
+  if (siteErr) throw siteErr;
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "PostgreSQL operation failed.";
   const code = pgErr?.code ?? "";
@@ -298,10 +302,10 @@ export function createPgMembershipStore(runner: PgSessionRunner): MembershipStor
         let resolvedSiteName: string | null = null;
 
         if (siteId) {
-          const siteRes = await tx.query<{ id: string; code: string; display_name: string }>(
-            `SELECT id, code, display_name
+          const siteRes = await tx.query<{ id: string; code: string; display_name: string; is_active: boolean }>(
+            `SELECT id, code, display_name, is_active
              FROM public.sites
-             WHERE accounting_entity_id = $1 AND id = $2 AND is_active = true
+             WHERE accounting_entity_id = $1 AND id = $2
              LIMIT 1`,
             [accountingEntityId, siteId]
           );
@@ -309,6 +313,12 @@ export function createPgMembershipStore(runner: PgSessionRunner): MembershipStor
           if (!siteRow) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Branch/site not found in accounting entity.", {
               resource_type: "site",
+              reason: "SITE_NOT_FOUND",
+            });
+          }
+          if (!siteRow.is_active) {
+            throw new MizanApiError("CONFLICT", "Referenced site is inactive.", {
+              conflict_reason: "SITE_INACTIVE",
             });
           }
           resolvedSiteId = siteRow.id;
