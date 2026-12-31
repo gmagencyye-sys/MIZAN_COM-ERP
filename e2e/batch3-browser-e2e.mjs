@@ -6138,7 +6138,7 @@ async function main() {
     );
     assert.equal(cancelDeletingRes.status, 409, "M49 cancel purge in deleting stage must return 409");
     assert.equal(cancelDeletingRes.json?.error?.code, "CONFLICT");
-    assert.equal(cancelDeletingRes.json?.error?.conflict_reason, "ATTACHMENT_PURGE_DELETING");
+    assert.equal(cancelDeletingRes.json?.error?.details?.conflict_reason, "ATTACHMENT_PURGE_DELETING");
     const afterRejectedCancelDb = await pool.query(
       `SELECT status, purge_stage, purge_token::text AS purge_token, version
          FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2`,
