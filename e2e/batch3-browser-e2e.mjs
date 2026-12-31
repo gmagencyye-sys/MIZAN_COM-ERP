@@ -6125,10 +6125,10 @@ async function main() {
       [aeId, m49LifeId]
     );
     const cancelDeletingRes = await signedApiRequest(
-      checkerIdToken,
+      checkerAuth.idToken,
       "POST",
-      `/api/v1/entities/${aeId}/attachments/${m49LifeId}/purge/cancel`,
-      { command_id: crypto.randomUUID(), expected_version: Number(delVerRow.rows[0].version), payload: {} }
+      `/attachments/${m49LifeId}/purge/cancel`,
+      { expected_version: Number(delVerRow.rows[0].version) }
     );
     assert.equal(cancelDeletingRes.status, 409, "M49 cancel purge in deleting stage must return 409");
     assert.equal(cancelDeletingRes.json?.error?.code, "CONFLICT");
