@@ -270,7 +270,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
     async createSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
         const quota = await lockQuota(tx, aeId);
-        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const count = await tx.query<{ n: string }>(
           "SELECT count(*)::text AS n FROM public.sites WHERE accounting_entity_id = $1 AND is_active",
           [aeId]
@@ -294,9 +294,9 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
 
     async updateSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
-        // Strict lock order: w0a_quota -> m47_site_tree:global -> sites row locks.
+        // Strict lock order: w0a_quota -> m47_site_tree (global shared, entity) -> sites row locks.
         const quota = p.payload.is_active === true ? await lockQuota(tx, aeId) : null;
-        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
         if (!current.is_active && p.payload.is_active !== true) throw conflict("Inactive sites can only be reactivated explicitly.", "SITE_INACTIVE");
         const parent = p.payload.parent_site_id;
@@ -340,7 +340,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
 
     async deactivateSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
-        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["m47_site_tree:global"]);
+        await tx.query("SELECT public.fn_m47_lock_site_tree()");
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
         if (!current.is_active) throw conflict("Site is already inactive.", "SITE_INACTIVE");
         if (current.is_main) throw conflict("The main site cannot be deactivated.", "SITE_IS_MAIN");

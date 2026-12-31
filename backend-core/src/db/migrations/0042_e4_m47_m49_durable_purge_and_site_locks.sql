@@ -96,7 +96,7 @@ BEGIN
     OR (OLD.status = 'archived' AND NEW.status = 'purge_pending' AND NEW.purge_stage = 'requested')
     OR (OLD.status = 'purge_pending' AND NEW.status = 'purge_pending')
     OR (OLD.status = 'purge_pending' AND NEW.status = 'archived' AND OLD.purge_stage = 'requested')
-    OR (OLD.status IN ('archived', 'purge_pending') AND NEW.status = 'purged')
+    OR (OLD.status = 'purge_pending' AND OLD.purge_stage = 'deleting' AND NEW.status = 'purged')
   ) THEN
     RAISE EXCEPTION 'ATTACHMENT_INVALID_TRANSITION' USING ERRCODE = '23514';
   END IF;
@@ -312,16 +312,47 @@ BEGIN
 END
 $m49_token_acl$;
 
+-- Retire the 0040 reclaim channel: it bypassed the durable purge lifecycle and lease token.
+DO $m49_legacy_reclaim_acl$
+DECLARE
+  v_migration_role name := current_user;
+BEGIN
+  EXECUTE 'SET LOCAL ROLE mizan_owner';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM mizan_app';
+  EXECUTE format('SET LOCAL ROLE %I', v_migration_role);
+END
+$m49_legacy_reclaim_acl$;
+
 -- -----------------------------------------------------------------------------
 -- M47: Statement-level global tree lock + active parent guard + site_id guards
 -- -----------------------------------------------------------------------------
+-- Site trees never cross entities, so entity writers only share the global lock;
+-- context-less maintenance takes it exclusively.
+-- Lock order: w0a_quota -> m47_site_tree:global -> m47_site_tree:<entity> -> rows.
+CREATE FUNCTION public.fn_m47_lock_site_tree()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_ae UUID := public.fn_current_ae_id();
+BEGIN
+  IF v_ae IS NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('m47_site_tree:global', 0));
+  ELSE
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('m47_site_tree:global', 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended('m47_site_tree:' || v_ae::text, 0));
+  END IF;
+END;
+$$;
+
 CREATE FUNCTION public.fn_m47_lock_site_tree_statement()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended('m47_site_tree:global', 0));
+  PERFORM public.fn_m47_lock_site_tree();
   RETURN NULL;
 END;
 $$;
@@ -432,10 +463,15 @@ BEGIN
 END
 $m47_site_guard_acl$;
 
-CREATE POLICY p_m47_site_guard_owner ON public.sites
-  FOR ALL TO mizan_owner
+-- Guard triggers only read and row-lock sites (FOR SHARE needs an UPDATE policy);
+-- mizan_owner can never write a site row through these policies.
+CREATE POLICY p_m47_site_guard_owner_select ON public.sites
+  FOR SELECT TO mizan_owner
+  USING (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL);
+CREATE POLICY p_m47_site_guard_owner_lock ON public.sites
+  FOR UPDATE TO mizan_owner
   USING (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL)
-  WITH CHECK (accounting_entity_id = public.fn_current_ae_id() OR public.fn_current_ae_id() IS NULL);
+  WITH CHECK (FALSE);
 
 DO $m47_site_assignment_guards$
 DECLARE

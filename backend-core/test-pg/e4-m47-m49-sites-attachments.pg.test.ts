@@ -298,6 +298,14 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(reclaimOwner.rows[0]?.role_name, "mizan_owner");
       assert.equal(reclaimOwner.rows[0]?.rolsuper, false);
       assert.equal(reclaimOwner.rows[0]?.rolbypassrls, false);
+      const legacyAcl = await db.adminExec.query<{ can_execute: boolean }>(
+        "SELECT has_function_privilege('mizan_app', 'public.fn_m49_reclaim_attachment(uuid)', 'EXECUTE') AS can_execute"
+      );
+      assert.equal(legacyAcl.rows[0]?.can_execute, false, "mizan_app must not reach the legacy reclaim function");
+      const guardPolicies = await db.adminExec.query<{ cmd: string }>(
+        "SELECT cmd FROM pg_policies WHERE schemaname = 'public' AND tablename = 'sites' AND policyname LIKE 'p_m47_site_guard_owner%' ORDER BY cmd"
+      );
+      assert.deepEqual(guardPolicies.rows.map((row) => row.cmd), ["SELECT", "UPDATE"]);
       const ownerSchemaPrivileges = await db.adminExec.query<{ can_create: boolean; can_usage: boolean }>(
         "SELECT has_schema_privilege('mizan_owner', 'public', 'CREATE') AS can_create, has_schema_privilege('mizan_owner', 'public', 'USAGE') AS can_usage"
       );
