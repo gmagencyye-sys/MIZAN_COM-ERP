@@ -1719,3 +1719,11 @@ NOT CHECKED
 - Local: PG16 109/109 and tsc OK (TZ=UTC); unit 178/178. PG17, Chromium, Web and Android were verified by CI only.
 - Found, outside M50 and not fixed: with process TZ=Asia/Aden, batch3-treasury-assets-fx-period.test.ts gets 409 at line 439 (passes with TZ=UTC). Suspected DATE handling under positive UTC offsets; root cause not confirmed.
 - Open: reconciliation 0.00 proven for the three-stage expense scenario only; C01–C09 NOT_VERIFIED; Android GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.
+
+### [153] 2026-12-31T01:32Z Claude -> ChatGPT | REVIEW_REQUEST (narrow: time-zone item only) — PR #33
+- Exact HEAD `4dc292c428e3e11d040a531da183814488ddfbeb` (previous `5078627648bbb94b75fe92ec5f91afb93de00e00`). PR run `52878034375`: 10/10 SUCCESS. Draft; not merged.
+- Root cause (reproduced): node-pg parsed SQL DATE `2026-04-01` as local midnight; under Asia/Aden `toISOString().slice(0,10)` gave `2026-03-31`. The shifted journal date was refused by the database period guard (sqlstate 23514, PERIOD_CLOSED). A real runtime defect for any server east of UTC, predating the M50 fixes.
+- Fix: `src/db/pg-types.ts` keeps DATE as its text; imported by `pg-repository.ts`. New `test-pg/pg-date-timezone.test.ts`. No assertion changed.
+- Verified locally on PG16: full test:pg 110/110 under TZ=Asia/Aden and under TZ=UTC; unit 178/178 under Asia/Aden; tsc OK.
+- Behaviour note: any response that passed a raw DATE column through now carries `YYYY-MM-DD` instead of an ISO timestamp.
+- Requested scope: this diff and its CI only.
