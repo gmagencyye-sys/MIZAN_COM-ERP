@@ -14,6 +14,9 @@ export async function assertM50DirectPathAllowedInTx(tx:SqlExecutor,p:{readonly 
  const entity=(await tx.query<{base_currency_code:string|null;enabled:boolean}>(`SELECT base_currency_code,COALESCE((feature_flags->>'approval_workflows_enabled')::boolean,true) AS enabled FROM public.accounting_entities WHERE id=$1`,[p.aeId])).rows[0];
  // Flag off restores the M45 path for new requests; in-flight chains were already enforced above.
  if(entity&&!entity.enabled)return;let baseAmount=p.amountMinor??null;
+ // These two callers pass no amount; read it so positive thresholds apply (both are stored in base currency).
+ const stored=p.documentType==="depreciation_run"?"total_depreciation_minor":p.documentType==="fx_revaluation"?"total_gain_loss_base_minor":null;
+ if(baseAmount===null&&stored){const row=await tx.query<{amount:string|null}>(`SELECT ${stored}::text AS amount FROM public.${entityTable} WHERE accounting_entity_id=$1 AND id=$2::uuid`,[p.aeId,p.documentId]);baseAmount=row.rows[0]?.amount??null;}
  if(baseAmount!==null&&p.currencyCode&&entity?.base_currency_code&&p.currencyCode!==entity.base_currency_code){if(p.exchangeRate){const converted=await tx.query<{base_minor:string}>(`SELECT round($1::numeric*$2::numeric)::bigint::text AS base_minor`,[baseAmount,p.exchangeRate]);baseAmount=converted.rows[0]?.base_minor??null;}else baseAmount=null;}
  const match=await tx.query(`SELECT 1 FROM public.approval_workflows WHERE accounting_entity_id=$1 AND document_kind=$2 AND is_active=true AND min_amount_minor<=COALESCE($3::bigint,0) ORDER BY min_amount_minor DESC LIMIT 1`,[p.aeId,p.documentType,baseAmount]);
  if(match.rows.length)throw new MizanApiError("CONFLICT","An active M50 workflow matches this document; approval must proceed through the multi-stage inbox.",{conflict_reason:"M50_DIRECT_PATH_BLOCKED"});

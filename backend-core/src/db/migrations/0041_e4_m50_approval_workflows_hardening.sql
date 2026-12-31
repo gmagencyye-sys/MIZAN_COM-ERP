@@ -395,12 +395,40 @@ AFTER UPDATE ON public.approval_instances
 FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.workflow_id IS NOT NULL)
 EXECUTE FUNCTION public.fn_m50_audit_stage_outcome();
 
+-- Mirrors the service matching rule: feature flag, base-currency amount and active threshold.
+CREATE OR REPLACE FUNCTION public.fn_m50_workflow_required(p_table text, p_row jsonb)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_ae uuid := (p_row->>'accounting_entity_id')::uuid; v_amount bigint; v_currency text; v_base text; v_enabled boolean;
+BEGIN
+  SELECT e.base_currency_code, COALESCE((e.feature_flags->>'approval_workflows_enabled')::boolean, true)
+    INTO v_base, v_enabled FROM public.accounting_entities e WHERE e.id = v_ae;
+  IF NOT COALESCE(v_enabled, true) THEN RETURN false; END IF;
+  v_amount := CASE p_table
+    WHEN 'supplier_invoices' THEN (p_row->>'grand_total_minor')::bigint
+    WHEN 'payments' THEN (p_row->>'amount_minor')::bigint
+    WHEN 'expenses' THEN COALESCE((p_row->>'amount_minor')::bigint,0) + COALESCE((p_row->>'tax_minor')::bigint,0)
+    WHEN 'depreciation_runs' THEN (p_row->>'total_depreciation_minor')::bigint
+    WHEN 'fx_revaluation_batches' THEN (p_row->>'total_gain_loss_base_minor')::bigint
+  END;
+  v_currency := p_row->>'currency_code';
+  IF v_amount IS NOT NULL AND v_currency IS NOT NULL AND v_base IS NOT NULL AND v_currency <> v_base THEN
+    v_amount := round(v_amount::numeric * (p_row->>'exchange_rate')::numeric)::bigint;
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.approval_workflows w
+    WHERE w.accounting_entity_id = v_ae AND w.is_active AND w.min_amount_minor <= COALESCE(v_amount, 0)
+      AND w.document_kind = CASE p_table
+        WHEN 'supplier_invoices' THEN 'supplier_invoice' WHEN 'payments' THEN 'supplier_payment'
+        WHEN 'stock_transfers' THEN 'stock_transfer' WHEN 'expenses' THEN 'expense_claim'
+        WHEN 'depreciation_runs' THEN 'depreciation_run' WHEN 'fx_revaluation_batches' THEN 'fx_revaluation'
+        WHEN 'supplier_remittance_change_requests' THEN 'remittance_change_request'
+        WHEN 'exchange_rate_proposals' THEN 'exchange_rate_proposal' END);
+END $$;
+
 -- P0-1 defense in depth: pending M50 chains cannot transition domain documents directly.
 CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_finalization()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_old_status text; v_new jsonb; v_old jsonb; v_pending boolean; v_entered text[];
   v_forward constant text[] := ARRAY['approved','posted','dispatched','reserved','in_transit','partially_received','received','closed'];
-  v_amount bigint; v_currency text; v_base text; v_enabled boolean;
 BEGIN
   -- No GUC is trusted here: authorization comes only from persisted approval_instances rows.
   v_new := to_jsonb(NEW);
@@ -447,34 +475,13 @@ BEGIN
             AND max(ai.snapshot_document_version) IS NOT DISTINCT FROM (v_old->>'version')::bigint))) THEN
     RAISE EXCEPTION 'M50 approval chain must complete every stage before document finalization' USING ERRCODE='23514';
   END IF;
-  -- No chain was ever submitted: the first forward transition still requires one when an active
-  -- workflow matches. Mirrors assertM50DirectPathAllowedInTx, including the feature flag.
+  -- No chain was ever submitted: the first forward transition still requires one when a workflow matches.
   IF v_entered && v_forward AND NOT COALESCE(v_old_status = ANY(v_forward), false)
      AND NOT EXISTS (SELECT 1 FROM public.approval_instances ai
        WHERE ai.accounting_entity_id=NEW.accounting_entity_id AND ai.entity_table=TG_TABLE_NAME
-         AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL) THEN
-    SELECT e.base_currency_code, COALESCE((e.feature_flags->>'approval_workflows_enabled')::boolean, true)
-      INTO v_base, v_enabled FROM public.accounting_entities e WHERE e.id=NEW.accounting_entity_id;
-    v_amount := CASE TG_TABLE_NAME
-      WHEN 'supplier_invoices' THEN (v_new->>'grand_total_minor')::bigint
-      WHEN 'payments' THEN (v_new->>'amount_minor')::bigint
-      WHEN 'expenses' THEN COALESCE((v_new->>'amount_minor')::bigint,0) + COALESCE((v_new->>'tax_minor')::bigint,0)
-    END;
-    v_currency := v_new->>'currency_code';
-    IF v_amount IS NOT NULL AND v_currency IS NOT NULL AND v_base IS NOT NULL AND v_currency <> v_base THEN
-      v_amount := round(v_amount::numeric * (v_new->>'exchange_rate')::numeric)::bigint;
-    END IF;
-    IF COALESCE(v_enabled, true) AND EXISTS (SELECT 1 FROM public.approval_workflows w
-         WHERE w.accounting_entity_id=NEW.accounting_entity_id AND w.is_active
-           AND w.min_amount_minor <= COALESCE(v_amount, 0)
-           AND w.document_kind = CASE TG_TABLE_NAME
-             WHEN 'supplier_invoices' THEN 'supplier_invoice' WHEN 'payments' THEN 'supplier_payment'
-             WHEN 'stock_transfers' THEN 'stock_transfer' WHEN 'expenses' THEN 'expense_claim'
-             WHEN 'depreciation_runs' THEN 'depreciation_run' WHEN 'fx_revaluation_batches' THEN 'fx_revaluation'
-             WHEN 'supplier_remittance_change_requests' THEN 'remittance_change_request'
-             WHEN 'exchange_rate_proposals' THEN 'exchange_rate_proposal' END) THEN
-      RAISE EXCEPTION 'M50 an active workflow matches this document; a completed approval chain is required' USING ERRCODE='23514';
-    END IF;
+         AND ai.entity_id=NEW.id AND ai.workflow_id IS NOT NULL)
+     AND public.fn_m50_workflow_required(TG_TABLE_NAME::text, v_new) THEN
+    RAISE EXCEPTION 'M50 an active workflow matches this document; a completed approval chain is required' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
 END $$;
@@ -486,3 +493,61 @@ CREATE TRIGGER trg_m50_guard_depreciation_finalization BEFORE UPDATE ON public.d
 CREATE TRIGGER trg_m50_guard_fx_revaluation_finalization BEFORE UPDATE ON public.fx_revaluation_batches FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
 CREATE TRIGGER trg_m50_guard_remittance_finalization BEFORE UPDATE ON public.supplier_remittance_change_requests FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
 CREATE TRIGGER trg_m50_guard_exchange_rate_proposal_finalization BEFORE UPDATE ON public.exchange_rate_proposals FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_finalization();
+
+-- A new row cannot be born finalized. Initial states outside v_forward stay free; the only finalized
+-- insert allowed under a matching workflow is the reversal of an existing posted document.
+CREATE OR REPLACE FUNCTION public.fn_m50_guard_domain_insert()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_new jsonb := to_jsonb(NEW); v_reversal boolean := false;
+  v_forward constant text[] := ARRAY['approved','posted','dispatched','reserved','in_transit','partially_received','received','closed'];
+BEGIN
+  IF NOT COALESCE(v_new->>'status' = ANY(v_forward), false)
+     AND NOT COALESCE(v_new->>'workflow_status' = ANY(v_forward), false) THEN
+    RETURN NEW;
+  END IF;
+  -- mizan_internal: NOLOGIN maintenance role, not granted to mizan_app, with no access to approval tables.
+  IF current_user = 'mizan_internal' THEN RETURN NEW; END IF;
+  IF NOT public.fn_m50_workflow_required(TG_TABLE_NAME::text, v_new) THEN RETURN NEW; END IF;
+  IF v_new->>'reversal_of_id' IS NOT NULL THEN
+    EXECUTE format($q$SELECT EXISTS (SELECT 1 FROM public.%1$I o
+        WHERE o.accounting_entity_id = $1 AND o.id = $2 AND o.status IN ('posted','reversed')
+          AND abs(COALESCE((to_jsonb(o)->>'amount_minor')::bigint, (to_jsonb(o)->>'total_depreciation_minor')::bigint,
+                           (to_jsonb(o)->>'total_gain_loss_base_minor')::bigint, (to_jsonb(o)->>'grand_total_minor')::bigint))
+            = abs(COALESCE(($3->>'amount_minor')::bigint, ($3->>'total_depreciation_minor')::bigint,
+                           ($3->>'total_gain_loss_base_minor')::bigint, ($3->>'grand_total_minor')::bigint)))
+      AND NOT EXISTS (SELECT 1 FROM public.%1$I r WHERE r.accounting_entity_id = $1 AND r.reversal_of_id = $2)$q$, TG_TABLE_NAME)
+      INTO v_reversal USING NEW.accounting_entity_id, (v_new->>'reversal_of_id')::uuid, v_new;
+  END IF;
+  IF v_reversal THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'M50 an active workflow matches this document; it cannot be inserted in a finalized state' USING ERRCODE = '23514';
+END $$;
+CREATE TRIGGER trg_m50_guard_insert_supplier_invoices BEFORE INSERT ON public.supplier_invoices FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_payments BEFORE INSERT ON public.payments FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_stock_transfers BEFORE INSERT ON public.stock_transfers FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_expenses BEFORE INSERT ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_depreciation_runs BEFORE INSERT ON public.depreciation_runs FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_fx_revaluation_batches BEFORE INSERT ON public.fx_revaluation_batches FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_supplier_remittance_change_requests BEFORE INSERT ON public.supplier_remittance_change_requests FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+CREATE TRIGGER trg_m50_guard_insert_exchange_rate_proposals BEFORE INSERT ON public.exchange_rate_proposals FOR EACH ROW EXECUTE FUNCTION public.fn_m50_guard_domain_insert();
+
+-- The approval flag switches the guards off, so only an owner or admin may change it, and it is audited.
+CREATE OR REPLACE FUNCTION public.fn_m50_guard_approval_flag()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_actor uuid;
+BEGIN
+  v_actor := public.fn_current_principal_id();
+  IF v_actor IS NULL AND current_user <> 'mizan_app' THEN RETURN NEW; END IF; -- owner-level maintenance
+  IF v_actor IS NULL OR NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships m
+       WHERE m.accounting_entity_id = NEW.id AND m.principal_id = v_actor
+         AND m.status = 'active' AND m.role_code IN ('owner','admin')) THEN
+    RAISE EXCEPTION 'M50 approval flag changes require an authenticated owner or admin' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public.fn_append_audit_log(NEW.id, NULL, v_actor, '', '', 'approval_workflow.flag_changed',
+    'accounting_entities', NEW.id, 'approval_workflows_enabled',
+    'approval_workflows_enabled=' || COALESCE(NEW.feature_flags->>'approval_workflows_enabled', 'true'), 'db-trigger:m50');
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_m50_guard_approval_flag BEFORE UPDATE OF feature_flags ON public.accounting_entities
+FOR EACH ROW WHEN (COALESCE((OLD.feature_flags->>'approval_workflows_enabled')::boolean, true)
+  IS DISTINCT FROM COALESCE((NEW.feature_flags->>'approval_workflows_enabled')::boolean, true))
+EXECUTE FUNCTION public.fn_m50_guard_approval_flag();

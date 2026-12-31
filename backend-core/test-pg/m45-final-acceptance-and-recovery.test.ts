@@ -1900,4 +1900,53 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       await t.db.close();
     }
   });
+
+  it("28) P1: positive thresholds apply to depreciation and FX revaluation, in the database and the API", async () => {
+    const t = await setupM50Expense("m50amt", 1);
+    try {
+      for (const [kind, table, path] of [["depreciation_run", "depreciation_runs", "depreciation-runs"], ["fx_revaluation", "fx_revaluation_batches", "fx-revaluations"]] as const) {
+        await addWorkflow(t, `M50-AMT-${kind}`, kind, "100", 1);
+        const docId = await seedPendingDoc(t.db.adminExec, t.env, kind, `M50AMT-${kind}`);
+        const column = kind === "depreciation_run" ? "total_depreciation_minor" : "total_gain_loss_base_minor";
+        await t.db.adminExec.query(`UPDATE public.${table} SET ${column}=5000 WHERE id=$1`, [docId]);
+        await assert.rejects(asPrincipal(t, t.env.ownerA, (tx) => tx.query(`UPDATE public.${table} SET status='posted' WHERE id=$1`, [docId])), /active workflow matches/i, kind);
+        const res = await t.api("POST", `${t.base}/${path}/${docId}/transition`, t.env.aeA, "tok-m45-checker-a",
+          { command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: { action: "approve" } }, `m50amt-${kind}`);
+        assert.equal(res.status, 409, `${path} ${JSON.stringify(res.json)}`);
+        assert.match(JSON.stringify(res.json), /M50_DIRECT_PATH_BLOCKED/, kind);
+      }
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("29) P1: a row cannot be inserted already finalized while a workflow matches", async () => {
+    const t = await setupM50Expense("m50ins", 1);
+    try {
+      const clone = (status: string) => asPrincipal(t, t.env.ownerA, (tx) => tx.query(
+        `INSERT INTO public.expenses SELECT (jsonb_populate_record(NULL::public.expenses,
+           to_jsonb(e) || jsonb_build_object('id', $2::text, 'document_number', $3::text, 'idempotency_key', $2::text, 'status', $4::text))).*
+         FROM public.expenses e WHERE e.id=$1`, [t.docId, randomUUID(), `M50INS-${status}`, status]));
+      await assert.rejects(clone("approved"), /cannot be inserted in a finalized state/i);
+      await assert.rejects(clone("posted"), /cannot be inserted in a finalized state/i);
+      await clone("draft");
+    } finally {
+      await t.db.close();
+    }
+  });
+
+  it("30) P1: only an owner or admin can switch the approval flag by direct DML", async () => {
+    const t = await setupM50Expense("m50flagrbac", 1);
+    try {
+      const off = (who: string) => asPrincipal(t, who, (tx) => tx.query(
+        `UPDATE public.accounting_entities SET feature_flags=COALESCE(feature_flags,'{}'::jsonb)||'{"approval_workflows_enabled":false}'::jsonb WHERE id=$1`, [t.env.aeA]));
+      await assert.rejects(off(t.env.viewerA), /owner or admin/i);
+      await off(t.env.ownerA);
+      const audit = await t.db.adminExec.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM public.audit_logs WHERE accounting_entity_id=$1 AND action='approval_workflow.flag_changed'`, [t.env.aeA]);
+      assert.equal(audit.rows[0]?.n, 1);
+    } finally {
+      await t.db.close();
+    }
+  });
 });
