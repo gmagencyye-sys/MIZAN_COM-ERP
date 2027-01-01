@@ -2219,26 +2219,77 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       });
     },
 
-    async listAuditEvents({ accountingEntityId, limit, offset = 0 }) {
+    async listAuditEvents({ accountingEntityId, limit, offset = 0, action, entityTable, actor, dateFrom, dateTo }) {
       const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
       const safeOffset = Math.max(0, Math.floor(offset));
+      const clauses: string[] = [];
+      const values: unknown[] = [];
+      if (action) {
+        values.push(action);
+        clauses.push(`action = $${values.length}`);
+      }
+      if (entityTable) {
+        values.push(entityTable);
+        clauses.push(`entity_table = $${values.length}`);
+      }
+      if (actor) {
+        values.push(actor);
+        clauses.push(`actor_user_id = $${values.length}`);
+      }
+      if (dateFrom) {
+        values.push(dateFrom);
+        clauses.push(`created_at_utc >= $${values.length}::timestamptz`);
+      }
+      if (dateTo) {
+        values.push(dateTo);
+        clauses.push(`created_at_utc <= $${values.length}::timestamptz`);
+      }
+      const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+      values.push(safeLimit, safeOffset);
+      const limitIdx = values.length - 1;
+      const offsetIdx = values.length;
       return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
         const res = await tx.query<Record<string, unknown>>(
           `SELECT id, site_id, actor_user_id, actor_name, actor_role, action,
                   entity_table, entity_id, document_number, summary, request_id, created_at_utc
            FROM public.audit_logs
+           ${whereSql}
            ORDER BY created_at_utc DESC, id DESC
-           LIMIT $1 OFFSET $2`,
-          [safeLimit, safeOffset]
+           LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+          values
         );
         return res.rows;
       });
     },
 
-    async countAuditEvents({ accountingEntityId }) {
+    async countAuditEvents({ accountingEntityId, action, entityTable, actor, dateFrom, dateTo }) {
+      const clauses: string[] = [];
+      const values: unknown[] = [];
+      if (action) {
+        values.push(action);
+        clauses.push(`action = $${values.length}`);
+      }
+      if (entityTable) {
+        values.push(entityTable);
+        clauses.push(`entity_table = $${values.length}`);
+      }
+      if (actor) {
+        values.push(actor);
+        clauses.push(`actor_user_id = $${values.length}`);
+      }
+      if (dateFrom) {
+        values.push(dateFrom);
+        clauses.push(`created_at_utc >= $${values.length}::timestamptz`);
+      }
+      if (dateTo) {
+        values.push(dateTo);
+        clauses.push(`created_at_utc <= $${values.length}::timestamptz`);
+      }
+      const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
       return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
         const res = await tx.query<{ cnt: string }>(
-          `SELECT COUNT(*)::text AS cnt FROM public.audit_logs`
+          `SELECT COUNT(*)::text AS cnt FROM public.audit_logs ${whereSql}`,
+          values
         );
         return Number(res.rows[0]?.cnt ?? "0");
       });

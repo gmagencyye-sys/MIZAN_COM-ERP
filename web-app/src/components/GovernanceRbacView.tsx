@@ -398,6 +398,24 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                             <div>table: {ev.target_table}</div>
                             <div>target_id: {ev.target_id}</div>
                             <div>event_id: {ev.id}</div>
+                            {(ev as unknown as Record<string, unknown>).actor_name ? (
+                              <div>actor_name: {String((ev as unknown as Record<string, unknown>).actor_name)}</div>
+                            ) : null}
+                            {(ev as unknown as Record<string, unknown>).actor_role ? (
+                              <div>actor_role: {String((ev as unknown as Record<string, unknown>).actor_role)}</div>
+                            ) : null}
+                            {(ev as unknown as Record<string, unknown>).document_number ? (
+                              <div>document_number: {String((ev as unknown as Record<string, unknown>).document_number)}</div>
+                            ) : null}
+                            {(ev as unknown as Record<string, unknown>).summary ? (
+                              <div>summary: {String((ev as unknown as Record<string, unknown>).summary)}</div>
+                            ) : null}
+                            {(ev as unknown as Record<string, unknown>).request_id ? (
+                              <div>request_id: {String((ev as unknown as Record<string, unknown>).request_id)}</div>
+                            ) : null}
+                            {(ev as unknown as Record<string, unknown>).site_id ? (
+                              <div>site_id: {String((ev as unknown as Record<string, unknown>).site_id)}</div>
+                            ) : null}
                           </div>
                         </details>
                       </td>

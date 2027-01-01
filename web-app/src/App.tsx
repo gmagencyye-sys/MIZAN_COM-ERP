@@ -859,9 +859,15 @@ export const App: React.FC = () => {
           setAuditEvents(res.data.events);
           setAuditTotalCount(res.data.total_count ?? res.data.events.length);
           setAuditOffset(nextOffset);
+          setResourceErrors((prev) => ({ ...prev, audit: null }));
+        } else {
+          setResourceErrors((prev) => ({ ...prev, audit: res.errorMessage ?? "Failed to load audit page" }));
         }
-      } catch {
-        // Keep current page intact on transient failure
+      } catch (err) {
+        setResourceErrors((prev) => ({
+          ...prev,
+          audit: err instanceof Error ? err.message : "Failed to load audit page",
+        }));
       }
     },
     [apiClient, auditPageLimit, isOnline, tenantContext.accountingEntityId]

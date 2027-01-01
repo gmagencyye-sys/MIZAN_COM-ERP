@@ -288,7 +288,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         const migrationCount = await db.adminExec.query<{ count: number }>(
           "SELECT count(*)::int AS count FROM public.schema_migrations"
         );
-        assert.equal(migrationCount.rows[0]?.count, 44, "the database must contain the complete 0001..0042 migration history");
+        assert.equal(migrationCount.rows[0]?.count, 45, "the database must contain the complete 0001..0042 migration history");
       }
       const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
         `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls

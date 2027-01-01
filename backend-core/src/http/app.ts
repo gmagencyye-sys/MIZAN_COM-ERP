@@ -1050,14 +1050,32 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     if (!persistence.listAuditEvents) {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");
     }
+    const actionFilter = c.req.query("action")?.trim() || undefined;
+    const entityTableFilter = c.req.query("entity_table")?.trim() || undefined;
+    const actorFilter = c.req.query("actor")?.trim() || undefined;
+    const dateFromFilter = c.req.query("date_from")?.trim() || undefined;
+    const dateToFilter = c.req.query("date_to")?.trim() || undefined;
+
     const [events, totalCount] = await Promise.all([
       persistence.listAuditEvents({
         accountingEntityId: aeId,
         limit: safeLimit,
         offset: safeOffset,
+        ...(actionFilter ? { action: actionFilter } : {}),
+        ...(entityTableFilter ? { entityTable: entityTableFilter } : {}),
+        ...(actorFilter ? { actor: actorFilter } : {}),
+        ...(dateFromFilter ? { dateFrom: dateFromFilter } : {}),
+        ...(dateToFilter ? { dateTo: dateToFilter } : {}),
       }),
       persistence.countAuditEvents
-        ? persistence.countAuditEvents({ accountingEntityId: aeId })
+        ? persistence.countAuditEvents({
+            accountingEntityId: aeId,
+            ...(actionFilter ? { action: actionFilter } : {}),
+            ...(entityTableFilter ? { entityTable: entityTableFilter } : {}),
+            ...(actorFilter ? { actor: actorFilter } : {}),
+            ...(dateFromFilter ? { dateFrom: dateFromFilter } : {}),
+            ...(dateToFilter ? { dateTo: dateToFilter } : {}),
+          })
         : Promise.resolve(0),
     ]);
     return c.json(

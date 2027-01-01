@@ -232,6 +232,12 @@ export function normalizeAuditEventRecord(raw: RawAuditEventRecord): AuditEventR
     target_id: requireNonEmptyAuditField(raw.target_id ?? raw.entity_id, "target_id/entity_id", idHint),
     actor_user_id: requireNonEmptyAuditField(raw.actor_user_id, "actor_user_id", idHint),
     created_at: requireNonEmptyAuditField(raw.created_at ?? raw.created_at_utc, "created_at/created_at_utc", idHint),
+    ...(typeof raw.actor_name === "string" && raw.actor_name.trim() ? { actor_name: raw.actor_name.trim() } : {}),
+    ...(typeof raw.actor_role === "string" && raw.actor_role.trim() ? { actor_role: raw.actor_role.trim() } : {}),
+    ...(typeof raw.summary === "string" && raw.summary.trim() ? { summary: raw.summary.trim() } : {}),
+    ...(typeof raw.document_number === "string" && raw.document_number.trim() ? { document_number: raw.document_number.trim() } : {}),
+    ...(typeof raw.request_id === "string" && raw.request_id.trim() ? { request_id: raw.request_id.trim() } : {}),
+    ...(typeof raw.site_id === "string" && raw.site_id.trim() ? { site_id: raw.site_id.trim() } : {}),
   };
 }
 
