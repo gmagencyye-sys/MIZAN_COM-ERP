@@ -285,7 +285,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const fiscalPeriodIdA = randomUUID();
       await db.adminExec.query(
         `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
-         VALUES ($1, $2, 'FY2026', 'FY 2026', '2026-01-01', '2026-12-31', 'open')`,
+         VALUES ($1, $2, 'FY2026', 'FY 2026', '2026-01-01', '2099-12-31', 'open')`,
         [fiscalPeriodIdA, aeA]
       );
       await db.adminExec.query(
