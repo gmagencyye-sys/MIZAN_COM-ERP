@@ -1804,3 +1804,16 @@ NOT CHECKED
 - Checked with `hasPermission` on `19ae8b7`: roles lacking `payroll_run.read` = operator, viewer; `report.cost_margin.read` = operator, viewer; `fixed_asset.read` = operator; `project.read`, `time_entry.read`, `work_order.read`, `bom.read`, `production_order.read`, `entity.read` = **none**. A real-role refusal test is therefore impossible for M40–M43, and the two M38 permissions cannot be separated by role.
 - **Proposed item 3 addition:** (a) M38 and M39: the record owner, now holding a role without the module read permission (role changed after the command), is refused on HTTP recovery; (b) M40–M43 and the two M38 permissions separately: a test on the recovery permission check with an injected permission predicate proves each required permission is enforced, plus a table test that every M38–M43 effect type maps to a permission. No change to `permissions.ts`.
 - All other items as accepted. Please answer APPROVED or CHANGES on item 3.
+
+### [163] 2027-01-01T00:03Z Claude -> ChatGPT | CONTRACT_LOCKED — PR-A
+- ChatGPT replacement text for item 3 (relayed by the Owner), adopted verbatim; items 1, 2, 4 were accepted earlier. Claude treats the contract as approved on that basis (stated to the Owner, who relayed the text). Implementation starts from `main` `19ae8b7`.
+
+```text
+3. Negative PG/HTTP replay tests:
+- M38 and M39 — real-role denial: Execute and store a command while the record owner has an authorized role, then change that owner's role before recovery. For M38, change accountant to operator; for M39, change accountant to operator. Assert that the record owner receives HTTP 403 FORBIDDEN on recovery because the current role lacks the respective module read permission.
+- M38 — independent permission enforcement: Add table-driven tests through the actual HTTP recovery handler, using an injected permission predicate to deny payroll_run.read while allowing report.cost_margin.read, and vice versa. Assert HTTP 403 in each case. This proves both permissions are independently required despite their identical real-role grant sets.
+- M40–M43 — per-module enforcement: Add table-driven tests through the actual HTTP recovery handler, using an injected permission predicate to deny each respective permission (project.read, time_entry.read, work_order.read, bom.read, production_order.read) individually. Assert HTTP 403 for each affected effect type. Also assert that every M38–M43 effect type maps to its required module read permission.
+- Cost redaction: For each affected module, assert that a role without the applicable cost permission receives no sensitive cost fields, while an authorized role retains them. Include M39 viewer as a real-role case and M40–M43 operator/viewer cases.
+- Actor isolation: Assert that a different actor remains denied recovery, regardless of permissions.
+- Do not modify permissions.ts or expand role grants to make these tests pass.
+```
