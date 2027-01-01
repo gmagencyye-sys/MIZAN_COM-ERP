@@ -146,6 +146,7 @@ export interface RegisterUniversalFoundationRoutesParams {
   readonly clock: ServerClock;
   readonly buildMeta: (c: Context) => ResponseMeta;
   readonly requireIdempotencyKeyHeader: (c: Context) => string;
+  readonly workspaceScopePermissionPredicate?: typeof hasPermission;
 }
 
 export function registerUniversalFoundationRoutes(params: RegisterUniversalFoundationRoutesParams): void {
@@ -289,7 +290,10 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
       );
     }
     if (payload.scope_type === "WORKSPACE") {
-      assertPermission(ctx.actor.role_code, "workspace.settings.manage");
+      const allowed = params.workspaceScopePermissionPredicate ?? hasPermission;
+      if (!allowed(ctx.actor.role_code, "workspace.settings.manage")) {
+        throw new MizanApiError("FORBIDDEN", "Missing permission: workspace.settings.manage");
+      }
     }
 
     const port = requireUniversalFoundationPort(persistence);

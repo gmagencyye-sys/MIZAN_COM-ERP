@@ -18,3 +18,11 @@ export async function runGatedAuditExport(params: {
   params.download();
   return true;
 }
+
+const AUDIT_FILTER_KEYS = ["action", "entity_table", "actor", "date_from", "date_to"] as const;
+type AuditFilterValues = Partial<Record<(typeof AUDIT_FILTER_KEYS)[number], string | undefined>>;
+
+/** True when the loaded rows were fetched with exactly the filters now selected. */
+export function auditFiltersMatch(selected: AuditFilterValues, loaded: AuditFilterValues): boolean {
+  return AUDIT_FILTER_KEYS.every((k) => (selected[k] ?? "").trim() === (loaded[k] ?? "").trim());
+}

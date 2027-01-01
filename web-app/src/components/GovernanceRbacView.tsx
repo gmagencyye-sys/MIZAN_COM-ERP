@@ -7,7 +7,7 @@ import {
 } from "../domain/i18n";
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
 import type { AuditEventFilters, AuditEventRecord, RbacCatalogResponse } from "../api/mizanApiClient";
-import { runGatedAuditExport } from "../domain/auditExport";
+import { runGatedAuditExport, auditFiltersMatch } from "../domain/auditExport";
 import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { TableSummaryBar } from "./ui/TableSummaryBar";
 import { DataTableToolbar } from "./ui/DataTableToolbar";
@@ -31,6 +31,9 @@ interface GovernanceRbacViewProps {
   readonly hasContext?: boolean;
   readonly onRetryAudit?: () => void;
   readonly auditFilters?: AuditEventFilters;
+  /** Filters that produced `auditEvents`; export stays off until they match the selected ones. */
+  readonly auditResultFilters?: AuditEventFilters;
+  readonly auditPending?: boolean;
   readonly onAuditPageChange?: (nextOffset: number, filters?: AuditEventFilters) => void;
   readonly onExportAuditCsv?: (details: {
     rowCount: number;
@@ -79,6 +82,8 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   hasContext = true,
   onRetryAudit,
   auditFilters,
+  auditResultFilters,
+  auditPending = false,
   onAuditPageChange,
   onExportAuditCsv,
 }) => {
@@ -107,6 +112,11 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
     }),
     [auditActionFilter, auditEntityTableFilter, auditQuery, auditDateFrom, auditDateTo]
   );
+
+  const auditResultsStale =
+    auditPending ||
+    Boolean(loadError) ||
+    !auditFiltersMatch(activeAuditFilters, auditResultFilters ?? auditFilters ?? {});
 
   const totalCount = auditTotalCount ?? auditEvents.length;
   const hasPagination = Boolean(onAuditPageChange) && totalCount > auditLimit;
@@ -146,7 +156,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   };
 
   const handleExportAuditCsv = async () => {
-    if (!canExportAuditCsv || exportingCsv) return;
+    if (!canExportAuditCsv || exportingCsv || auditResultsStale) return;
     setExportingCsv(true);
     try {
       const headers = [
@@ -322,7 +332,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
               onClick={() => {
                 void handleExportAuditCsv();
               }}
-              disabled={!canExportAuditCsv || displayedAuditEvents.length === 0 || exportingCsv}
+              disabled={!canExportAuditCsv || displayedAuditEvents.length === 0 || exportingCsv || auditResultsStale}
               disabledReason={
                 !canExportAuditCsv
                   ? isAr
@@ -330,6 +340,10 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                     : "Requires audit_event.export permission"
                   : displayedAuditEvents.length === 0
                   ? dict.reasonNoDataToExport
+                  : auditResultsStale
+                  ? isAr
+                    ? "انتظر تحميل نتائج المرشح الحالي"
+                    : "Wait for the current filter results"
                   : null
               }
               wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 w-full sm:w-auto"
@@ -343,7 +357,6 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
           <DataTableToolbar
             testId="audit-log-toolbar"
             searchId="audit-log-search"
-            statusId="audit-log-action-filter"
             locale={locale}
             searchValue={auditQuery}
             onSearchChange={(val) => {
@@ -358,20 +371,34 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 ? "بحث باسم المنفّذ أو معرّفه..."
                 : "Search by actor name or ID..."
             }
-            statusOptions={auditActionOptions}
-            statusValue={auditActionFilter}
-            onStatusChange={(val) => {
-              setAuditActionFilter(val);
-              onAuditPageChange?.(0, {
-                ...activeAuditFilters,
-                ...(val.trim() ? { action: val.trim() } : { action: undefined }),
-              });
-            }}
             hasActiveFilters={hasAuditFilters}
             onClearFilters={clearAuditFilters}
           />
 
-          <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input
+              type="text"
+              list="audit-action-suggestions"
+              data-testid="audit-filter-action"
+              value={auditActionFilter}
+              onChange={(e) => {
+                const val = e.target.value;
+                setAuditActionFilter(val);
+                onAuditPageChange?.(0, {
+                  ...activeAuditFilters,
+                  ...(val.trim() ? { action: val.trim() } : { action: undefined }),
+                });
+              }}
+              placeholder={isAr ? "الإجراء (action)..." : "Action (e.g. journal_entry.post)"}
+              aria-label={isAr ? "الإجراء" : "Action"}
+              dir="ltr"
+              className="px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+            />
+            <datalist id="audit-action-suggestions">
+              {auditActionOptions.map((a) => (
+                <option key={a} value={a} />
+              ))}
+            </datalist>
             <input
               type="text"
               data-testid="audit-filter-entity-table"

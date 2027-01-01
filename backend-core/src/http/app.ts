@@ -142,6 +142,8 @@ export interface MizanBackendDeps {
   readonly onInternalErrorDiagnostic?: (entry: InternalErrorDiagnosticLog) => void;
   /** Read gate used by idempotency recovery; defaults to hasPermission. Injected by tests only. */
   readonly recoveryPermissionPredicate?: PermissionPredicate;
+  /** Gate for WORKSPACE-scoped configuration writes; defaults to hasPermission. Injected by tests only. */
+  readonly workspaceScopePermissionPredicate?: PermissionPredicate;
 }
 
 const REQUEST_META_CACHE = new WeakMap<Context, ResponseMeta>();
@@ -178,6 +180,13 @@ function requireIdempotencyKeyHeader(c: Context): string {
     );
   }
   return key;
+}
+
+// Date.parse stops at milliseconds; PostgreSQL keeps microseconds, so compare the fraction too.
+function isoInstantNanos(value: string): bigint {
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? "";
+  const wholeSecondMs = Date.parse(value.replace(/\.\d+/, ""));
+  return BigInt(wholeSecondMs) * 1_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
 }
 
 export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
@@ -1066,7 +1075,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
         date_to: auditDateBound("date_to", "23:59:59.999999"),
       })
       .refine(
-        (q) => !q.date_from || !q.date_to || Date.parse(q.date_from) <= Date.parse(q.date_to),
+        (q) => !q.date_from || !q.date_to || isoInstantNanos(q.date_from) <= isoInstantNanos(q.date_to),
         { message: "date_from must be less than or equal to date_to." }
       );
 
@@ -1353,6 +1362,9 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     clock,
     buildMeta,
     requireIdempotencyKeyHeader,
+    ...(deps.workspaceScopePermissionPredicate
+      ? { workspaceScopePermissionPredicate: deps.workspaceScopePermissionPredicate }
+      : {}),
   });
 
   // --- Wave E2 Completion: M03 Named Journals & M06 Unified Parties ---

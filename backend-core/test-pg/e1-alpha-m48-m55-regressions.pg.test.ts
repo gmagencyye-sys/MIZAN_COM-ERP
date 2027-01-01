@@ -170,6 +170,35 @@ describe("PR-E1-Alpha — M48/M55/config regressions (REST + PostgreSQL)", () =>
     assert.equal((await call("POST", url, "owner")).status, 200);
   });
 
+  it("M55 filters: a range inverted only below the millisecond is 422", async () => {
+    const q = "date_from=2026-03-01T10:00:00.000900Z&date_to=2026-03-01T10:00:00.000100Z";
+    assert.equal((await call("GET", `/api/v1/entities/${aeA}/audit-events?${q}`, "owner")).status, 422);
+    const ok = "date_from=2026-03-01T10:00:00.000100Z&date_to=2026-03-01T10:00:00.000900Z";
+    assert.equal((await call("GET", `/api/v1/entities/${aeA}/audit-events?${ok}`, "owner")).status, 200);
+  });
+
+  it("config: the WORKSPACE guard alone refuses when only workspace.settings.manage is missing", async () => {
+    const guarded = createMizanBackendApp({
+      tokenVerifier,
+      membershipStore: createPgMembershipStore(db.runner),
+      persistence: createPgPersistencePort(db.runner),
+      workspaceScopePermissionPredicate: (_role, permission) => permission !== "workspace.settings.manage",
+    });
+    // The owner passes the real entity.settings.manage check, so only the new guard can refuse.
+    const res = await guarded.request(`/api/v1/entities/${aeA}/config`, {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer tok-e1a-verified-owner",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e1a-cfg-guard-only",
+      },
+      body: JSON.stringify({ scope_type: "WORKSPACE", config_namespace: "accounting", config_key: "e1a.guard", config_value: "x", value_type: "string" }),
+    });
+    assert.equal(res.status, 403);
+    const n = await db.adminExec.query<{ n: number }>("SELECT count(*)::int AS n FROM public.configuration_entries WHERE config_key = 'e1a.guard'");
+    assert.equal(n.rows[0]?.n, 0);
+  });
+
   it("config: a role without workspace.settings.manage gets 403 on WORKSPACE scope and nothing is written", async () => {
     const res = await call(
       "PUT",

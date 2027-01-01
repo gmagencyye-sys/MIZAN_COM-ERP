@@ -1,6 +1,6 @@
 -- M55 Audit & Compliance Log Read/Export Performance Indexes
 -- Verified against live main schema:
---   audit_logs uses created_at_utc (0001)
+--   audit_logs uses created_at_utc (0002)
 --   document_state_events uses occurred_at_utc (0004)
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_ae_created_id_desc

@@ -65,7 +65,7 @@ const catalog: RbacCatalogResponse = {
   ],
 };
 
-const render = (rbacCatalog: RbacCatalogResponse | null) =>
+const render = (rbacCatalog: RbacCatalogResponse | null, extra: Partial<React.ComponentProps<typeof GovernanceRbacView>> = {}) =>
   renderToStaticMarkup(
     React.createElement(GovernanceRbacView, {
       locale: "en",
@@ -78,6 +78,7 @@ const render = (rbacCatalog: RbacCatalogResponse | null) =>
         summary: "Summary text", request_id: "req-9", site_id: "site-9",
       }],
       onExportAuditCsv: async () => true,
+      ...extra,
     })
   );
 
@@ -105,4 +106,17 @@ test("M55 web: the six server fields are visible", () => {
   for (const v of ["Salma Name", "owner-role", "DOC-9", "Summary text", "req-9", "site-9"]) {
     assert.ok(html.includes(v), v);
   }
+});
+
+const exporter: RbacCatalogResponse = { ...catalog, actor_permissions: ["audit_event.export"] };
+
+test("M55 web: export stays off while rows belong to a previous filter or a request is in flight", () => {
+  const selected = { auditFilters: { action: "journal_entry.post" } };
+  assert.equal(exportDisabled(render(exporter, { ...selected, auditResultFilters: {} })), true);
+  assert.equal(exportDisabled(render(exporter, { ...selected, auditResultFilters: selected.auditFilters, auditPending: true })), true);
+  assert.equal(exportDisabled(render(exporter, { ...selected, auditResultFilters: selected.auditFilters })), false);
+});
+
+test("M55 web: an action absent from the loaded page can still be entered", () => {
+  assert.match(render(exporter), /<input[^>]*data-testid="audit-filter-action"/);
 });

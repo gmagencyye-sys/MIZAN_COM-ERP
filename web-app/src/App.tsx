@@ -145,6 +145,8 @@ export const App: React.FC = () => {
   const [auditOffset, setAuditOffset] = useState<number>(0);
   const [auditFilters, setAuditFilters] = useState<AuditEventFilters>({});
   const auditFiltersRef = useRef<AuditEventFilters>({});
+  const [auditResultFilters, setAuditResultFilters] = useState<AuditEventFilters>({});
+  const [auditPending, setAuditPending] = useState(false);
   const auditRequestSeqRef = useRef(0);
   const auditPageLimit = 25;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
@@ -193,6 +195,8 @@ export const App: React.FC = () => {
     setAuditOffset(0);
     setAuditFilters({});
     auditFiltersRef.current = {};
+    setAuditResultFilters({});
+    setAuditPending(false);
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
     setTreasuryData(EMPTY_TREASURY_BUNDLE);
@@ -652,6 +656,8 @@ export const App: React.FC = () => {
         actorPermissions: ctxData.actor.permissions,
       });
 
+      const syncedAuditFilters = auditFiltersRef.current;
+      const syncedAuditSeq = auditRequestSeqRef.current;
       const [
         tbRes,
         recRes,
@@ -696,7 +702,7 @@ export const App: React.FC = () => {
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
         apiClient.getRbacCatalog(aeId),
-        apiClient.getAuditEvents(aeId, auditPageLimit, 0, auditFiltersRef.current),
+        apiClient.getAuditEvents(aeId, auditPageLimit, 0, syncedAuditFilters),
         apiClient.listCustomers(aeId, true),
         apiClient.listUoms(aeId),
         apiClient.listItems(aeId, true),
@@ -748,7 +754,9 @@ export const App: React.FC = () => {
         volatileCacheRef.current.set(aeId, "rbac_catalog", rbacRes.data);
         setRbacCatalog(rbacRes.data);
       }
-      if (auditRes.ok && auditRes.data) {
+      // A filter request started during this sync owns the audit state; do not overwrite it.
+      if (auditRes.ok && auditRes.data && auditRequestSeqRef.current === syncedAuditSeq) {
+        setAuditResultFilters(syncedAuditFilters);
         volatileCacheRef.current.set(aeId, "audit_events", auditRes.data.events);
         setAuditEvents(auditRes.data.events);
         setAuditTotalCount(auditRes.data.total_count ?? auditRes.data.events.length);
@@ -858,6 +866,7 @@ export const App: React.FC = () => {
       setAuditFilters(nextFilters);
       // Only the newest request may write: typing fires one request per keystroke.
       const requestSeq = ++auditRequestSeqRef.current;
+      setAuditPending(true);
       try {
         const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset, filters);
         if (requestSeq !== auditRequestSeqRef.current) return;
@@ -876,6 +885,7 @@ export const App: React.FC = () => {
           setAuditEvents(res.data.events);
           setAuditTotalCount(res.data.total_count ?? res.data.events.length);
           setAuditOffset(nextOffset);
+          setAuditResultFilters(nextFilters);
         } else {
           setResourceErrors((prev) => ({
             ...prev,
@@ -888,6 +898,8 @@ export const App: React.FC = () => {
           ...prev,
           audit: err instanceof Error ? err.message : "Failed to load audit events",
         }));
+      } finally {
+        if (requestSeq === auditRequestSeqRef.current) setAuditPending(false);
       }
     },
     [apiClient, auditPageLimit, isOnline, tenantContext.accountingEntityId]
@@ -1318,6 +1330,8 @@ export const App: React.FC = () => {
               auditLimit={auditPageLimit}
               auditOffset={auditOffset}
               auditFilters={auditFilters}
+              auditResultFilters={auditResultFilters}
+              auditPending={auditPending}
               isLoading={isSyncing}
               loadError={resourceErrors.audit ?? null}
               hasContext={Boolean(tenantContext.accountingEntityId.trim())}
