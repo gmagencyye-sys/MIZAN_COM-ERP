@@ -1850,3 +1850,24 @@ NOT CHECKED
 - **3. M33 — Depreciation:** Compute `nbv_after_minor` accurately after reversal; block depreciation reversal if asset is `disposed`; recompute `last_depreciated_period_id` from last remaining valid depreciation period; lock assets in `fa.id ASC` order; use open period covering `reversal_date`. **Explicit exception:** `close` remains rejected with `409 CONFLICT` (open technical debt outside PR-B; do not fix or bypass).
 - **4. M34 — Operational Expenses:** Reject claim reversal if an active settlement exists in `expense_reimbursements` with zero partial side-effects; copy `expense_claim_lines` into reversal document preserving accounts, amounts, and taxes; use open period covering `reversal_date`; prove Audit and Idempotency.
 - **5. Protected assets & out-of-scope debts:** No edits to `permissions.ts`, `app/**`, Room v8, merged migrations, shared files listed above, or production. `M33 close` remains open debt; M32/M33/M34 are NOT declared closed by PR-B alone.
+
+
+### [169] 2027-01-01T18:36:35Z Owner -> ChatGPT | MERGED_RECORD — PR #35
+- **Owner-authorized historical record:** PR #35 merged; Merge SHA: `9713529a4024638f3066ec9131db1498665b4765`.
+- **Scope:** Updated the POS test fixture's fiscal-period end date to `2099-12-31`; test-only correction.
+- **Boundary:** This is not E3 closure evidence and does not close any E3 module.
+
+### [170] 2027-01-01T18:36:35Z Owner -> ChatGPT | AUDIT_PASS_MERGED — PR #36
+- **Owner-authorized historical record:** PR #36 merged; Merge SHA: `cda004c61e79359520dbeb1e596ac56fc2e8feaa`.
+- **PR Head SHA:** `59c25bc7e376ac5fb68573d8c732e52c7e256427`.
+- **PR CI:** Run #818 (`53079065824`) — `10/10 SUCCESS`.
+- **Carried-forward debt:** `M39 expense_amount_minor` remains `OPEN P2`; PR #36 does not close it.
+
+### [171] 2027-01-01T18:36:35Z Owner -> ChatGPT | OWNER_MERGED_RECORD — PR #37
+- **Owner-authorized historical record:** PR #37 merged; Merge SHA: `3c69f6c912a81bbe83a990c8a215595aa03f0e3b`.
+- **PR Head SHA:** `5d73c5d0d9fd3bfb3d9a95a44181b7875084daf3`.
+- **PR CI:** Run #819 — `10/10 SUCCESS`.
+- **Main CI:** Run #820 (`53086551241`) — `10/10 SUCCESS`.
+- **Scope:** Forward migration `0043`.
+- **Governance qualification:** Merged by explicit Owner decision without `RELEASE_READY` or a prior independent GitHub review. This entry is an `OWNER_MERGED_RECORD`, not `AUDIT_PASS_MERGED`.
+- **Open debts:** `M33 close = 409` and `M39 expense_amount_minor` remain open. E4 is not declared closed.
