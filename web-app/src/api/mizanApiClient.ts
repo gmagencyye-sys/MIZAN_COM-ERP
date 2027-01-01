@@ -1741,7 +1741,7 @@ export class MizanWebApiClient {
 
   recordAuditCsvExport(
     aeId: string,
-    payload: { row_count: number; action_filter?: string }
+    payload: { row_count: number; filters?: AuditEventFilters }
   ) {
     return this.requestJson<{ recorded: boolean }>(
       "POST",

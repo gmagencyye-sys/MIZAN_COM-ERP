@@ -649,6 +649,30 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "recordAuditCsvExport",
           summary: "Record M55 Governance audit log CSV export event in append-only audit_logs",
           parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    row_count: { type: "integer", minimum: 0 },
+                    filters: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        action: { type: "string", maxLength: 120 },
+                        entity_table: { type: "string", maxLength: 120 },
+                        actor: { type: "string", maxLength: 120 },
+                        date_from: { type: "string" },
+                        date_to: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           responses: { "200": { description: "Audit CSV export event recorded" }, ...standardErrorResponses },
         },
       },

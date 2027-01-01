@@ -37,8 +37,7 @@ interface GovernanceRbacViewProps {
   readonly onAuditPageChange?: (nextOffset: number, filters?: AuditEventFilters) => void;
   readonly onExportAuditCsv?: (details: {
     rowCount: number;
-    actionFilter: string;
-    searchQuery: string;
+    filters: AuditEventFilters;
   }) => Promise<boolean> | boolean | void;
 }
 
@@ -192,8 +191,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
         record: async () =>
           (await onExportAuditCsv?.({
             rowCount: rows.length,
-            actionFilter: auditActionFilter,
-            searchQuery: auditQuery.trim(),
+            filters: auditResultFilters ?? activeAuditFilters,
           })) === true,
         download: () => triggerCsvDownload("mizan-audit-log.csv", buildSafeCsv(headers, rows)),
       });

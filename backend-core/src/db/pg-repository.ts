@@ -2310,11 +2310,12 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       actorName,
       actorRole,
       rowCount,
-      actionFilter,
+      filters,
       requestId,
     }) {
       await withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
-        const filterLabel = actionFilter ? ` (filter=${actionFilter})` : "";
+        const filterLabel =
+          filters && Object.keys(filters).length > 0 ? ` (filters=${JSON.stringify(filters)})` : "";
         await tx.query(
           `SELECT public.fn_append_audit_log($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [

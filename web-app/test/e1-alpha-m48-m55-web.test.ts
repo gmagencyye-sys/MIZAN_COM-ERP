@@ -120,3 +120,17 @@ test("M55 web: export stays off while rows belong to a previous filter or a requ
 test("M55 web: an action absent from the loaded page can still be entered", () => {
   assert.match(render(exporter), /<input[^>]*data-testid="audit-filter-action"/);
 });
+
+// P2-6: static wiring guard only (no DOM here); it does not replay the race in a browser.
+test("entity switch invalidates in-flight audit work and remounts the audit view", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const wipe = app.slice(app.indexOf("const clearVolatileFinancialState"), app.indexOf("document.documentElement.lang"));
+  assert.match(wipe, /auditRequestSeqRef\.current \+= 1/);
+  assert.match(wipe, /auditContextRef\.current \+= 1/);
+  assert.match(app, /key=\{tenantContext\.accountingEntityId\}/);
+  const page = app.slice(app.indexOf("const handleAuditPageChange"), app.indexOf("<LayoutShell"));
+  const failure = page.slice(page.indexOf("catch (err)"), page.indexOf("finally"));
+  assert.match(failure, /expectedGen/);
+  assert.match(failure, /expectedAeId/);
+});

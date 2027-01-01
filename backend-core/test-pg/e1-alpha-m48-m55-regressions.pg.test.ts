@@ -121,6 +121,35 @@ describe("PR-E1-Alpha — M48/M55/config regressions (REST + PostgreSQL)", () =>
     assert.equal(await countExports(), 1);
   });
 
+  it("M55 export-csv: all five filters are recorded; invalid filters are 422 and record nothing", async () => {
+    const url = `/api/v1/entities/${aeA}/audit-events/export-csv`;
+    const exports = async () =>
+      (
+        await db.adminExec.query<{ row: string }>(
+          "SELECT row_to_json(a)::text AS row FROM public.audit_logs a WHERE accounting_entity_id = $1 AND action = 'audit_log.export_csv'",
+          [aeA]
+        )
+      ).rows.map((r) => r.row);
+    const before = (await exports()).length;
+    for (const filters of [{ date_from: "2026-04-02", date_to: "2026-04-01" }, { action: "x".repeat(121) }, { unknown: "y" }]) {
+      assert.equal((await call("POST", url, "owner", { row_count: 1, filters })).status, 422, JSON.stringify(filters));
+    }
+    assert.equal((await exports()).length, before);
+    const filters = {
+      action: "e1a.alpha",
+      entity_table: "e1a_table_y",
+      actor: "Beta",
+      date_from: "2026-03-01",
+      date_to: "2026-03-31",
+    };
+    assert.equal((await call("POST", url, "owner", { row_count: 1, filters })).status, 200);
+    const recorded = (await exports()).find((row) => row.includes("e1a_table_y"));
+    assert.ok(recorded, "export event must carry the filters");
+    for (const part of ["e1a.alpha", "Beta", "2026-03-01T00:00:00.000000Z", "2026-03-31T23:59:59.999999Z", "Exported 1 audit"]) {
+      assert.ok(recorded.includes(part), part);
+    }
+  });
+
   it("M55 filters: each alone, combined, total_count parity, date-only end of day, 422 and entity isolation", async () => {
     const get = (query: string, who = "owner", ae = aeA) =>
       call("GET", `/api/v1/entities/${ae}/audit-events?${query}`, who);

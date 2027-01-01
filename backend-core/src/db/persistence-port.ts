@@ -295,7 +295,15 @@ export interface MizanPersistencePort {
     readonly actorName: string;
     readonly actorRole: string;
     readonly rowCount: number;
-    readonly actionFilter?: string | undefined;
+    readonly filters?:
+      | {
+          readonly action?: string | undefined;
+          readonly entity_table?: string | undefined;
+          readonly actor?: string | undefined;
+          readonly date_from?: string | undefined;
+          readonly date_to?: string | undefined;
+        }
+      | undefined;
     readonly requestId: string;
   }): Promise<void>;
 

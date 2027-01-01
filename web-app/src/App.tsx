@@ -148,6 +148,8 @@ export const App: React.FC = () => {
   const [auditResultFilters, setAuditResultFilters] = useState<AuditEventFilters>({});
   const [auditPending, setAuditPending] = useState(false);
   const auditRequestSeqRef = useRef(0);
+  // Bumped whenever entity/session data is wiped; in-flight audit work from before must not apply.
+  const auditContextRef = useRef(0);
   const auditPageLimit = 25;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
@@ -197,6 +199,8 @@ export const App: React.FC = () => {
     auditFiltersRef.current = {};
     setAuditResultFilters({});
     setAuditPending(false);
+    auditRequestSeqRef.current += 1;
+    auditContextRef.current += 1;
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
     setTreasuryData(EMPTY_TREASURY_BUNDLE);
@@ -421,6 +425,8 @@ export const App: React.FC = () => {
     const ws = meWorkspaces?.workspaces.find((w) => w.workspace_id === workspaceId);
     const ent = ws?.entities.find((e) => e.accounting_entity_id === entityId);
     if (ent) {
+      syncContextRef.current.abortController?.abort();
+      syncContextRef.current.generation++;
       clearVolatileFinancialState();
       setTenantContext({
         ...createEmptyTenantContext(),
@@ -893,7 +899,13 @@ export const App: React.FC = () => {
           }));
         }
       } catch (err) {
-        if (requestSeq !== auditRequestSeqRef.current) return;
+        if (
+          requestSeq !== auditRequestSeqRef.current ||
+          syncContextRef.current.generation !== expectedGen ||
+          syncContextRef.current.accountingEntityId !== expectedAeId
+        ) {
+          return;
+        }
         setResourceErrors((prev) => ({
           ...prev,
           audit: err instanceof Error ? err.message : "Failed to load audit events",
@@ -1322,6 +1334,7 @@ export const App: React.FC = () => {
 
           {governanceSubTab === "rbac" ? (
             <GovernanceRbacView
+              key={tenantContext.accountingEntityId}
               locale={locale}
               dict={dict}
               rbacCatalog={rbacCatalog}
@@ -1341,14 +1354,16 @@ export const App: React.FC = () => {
               onAuditPageChange={(nextOffset, filters) => {
                 void handleAuditPageChange(nextOffset, filters);
               }}
-              onExportAuditCsv={async ({ rowCount, actionFilter }) => {
+              onExportAuditCsv={async ({ rowCount, filters }) => {
                 const aeId = tenantContext.accountingEntityId.trim();
                 if (!aeId) return false;
+                const contextAtStart = auditContextRef.current;
                 try {
                   const res = await apiClient.recordAuditCsvExport(aeId, {
                     row_count: rowCount,
-                    ...(actionFilter ? { action_filter: actionFilter } : {}),
+                    filters,
                   });
+                  if (auditContextRef.current !== contextAtStart) return false;
                   if (!res.ok) {
                     setResourceErrors((prev) => ({
                       ...prev,
@@ -1358,6 +1373,7 @@ export const App: React.FC = () => {
                   }
                   return true;
                 } catch (err) {
+                  if (auditContextRef.current !== contextAtStart) return false;
                   setResourceErrors((prev) => ({
                     ...prev,
                     audit: err instanceof Error ? err.message : "Audit CSV export failed",
