@@ -268,11 +268,11 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
     const db = await createIsolatedDb("mig31");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 43);
+      assert.equal(allFiles.length, 44);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 43);
+      assert.equal(first.length, 44);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 43);
+      assert.equal(second.length, 44);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const rlsRes = await db.adminExec.query<{ cnt: string }>(

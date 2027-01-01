@@ -288,6 +288,9 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
         "Platform-scoped configuration is immutable via tenant API. Tenant owner cannot modify Platform scope."
       );
     }
+    if (payload.scope_type === "WORKSPACE") {
+      assertPermission(ctx.actor.role_code, "workspace.settings.manage");
+    }
 
     const port = requireUniversalFoundationPort(persistence);
     try {

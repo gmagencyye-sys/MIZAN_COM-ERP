@@ -1378,22 +1378,21 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         </button>
                         <button
                           type="button"
-                          disabled={mutatingModuleCode === mod.module_code}
-                          onClick={() =>
-                            void handleUpdateModuleEntitlement(
-                              mod,
-                              mod.entitled ? "SUSPENDED" : "ENABLED"
-                            )
+                          disabled
+                          title={
+                            isAr
+                              ? "الاستحقاقات مملوكة للمنصة (W0-A) وللقراءة فقط عبر واجهة المستأجر."
+                              : "Module entitlements are platform-owned (W0-A) and read-only via tenant API."
                           }
-                          className={primaryBtnClass}
+                          className={`${secondaryBtnClass} opacity-60 cursor-not-allowed`}
                         >
                           {mod.entitled
                             ? isAr
-                              ? "تعليق الاستحقاق"
-                              : "Suspend Entitlement"
+                              ? "الاستحقاق: مفعّل (المنصة)"
+                              : "Entitled (Platform)"
                             : isAr
-                              ? "منح الاستحقاق"
-                              : "Enable Entitlement"}
+                              ? "الاستحقاق: معلّق (المنصة)"
+                              : "Suspended (Platform)"}
                         </button>
                       </div>
                     </div>
