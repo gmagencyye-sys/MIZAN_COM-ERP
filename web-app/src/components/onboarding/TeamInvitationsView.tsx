@@ -36,7 +36,6 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
   // Invite Form
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"owner" | "admin" | "accountant" | "operator" | "viewer">("accountant");
-  const [customMsg, setCustomMsg] = useState("");
   const [inviting, setInviting] = useState(false);
 
   // Accept Form
@@ -57,8 +56,24 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
         apiClient.listInvitations(accountingEntityId),
         apiClient.listEntityMembers(accountingEntityId),
       ]);
-      if (invRes.ok && invRes.data) setInvitations(invRes.data);
-      if (memRes.ok && memRes.data) setMembers(memRes.data);
+      if (invRes.ok && invRes.data) {
+        setInvitations(
+          Array.isArray(invRes.data)
+            ? invRes.data
+            : "invitations" in invRes.data
+            ? invRes.data.invitations
+            : []
+        );
+      }
+      if (memRes.ok && memRes.data) {
+        setMembers(
+          Array.isArray(memRes.data)
+            ? memRes.data
+            : "members" in memRes.data
+            ? memRes.data.members
+            : []
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load team data");
     } finally {
@@ -80,16 +95,15 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
       const res = await apiClient.createInvitation(accountingEntityId, {
         invited_email: inviteEmail.trim().toLowerCase(),
         role_code: inviteRole,
-        custom_message: customMsg.trim() || undefined,
       });
       if (res.ok) {
+        const tokenNote = res.data?.invite_token ? ` (Token: ${res.data.invite_token})` : "";
         setMessage(
           isAr
-            ? `تم إرسال الدعوة إلى ${inviteEmail} بدور ${inviteRole} بنجاح.`
-            : `Invitation sent to ${inviteEmail} as ${inviteRole} successfully.`
+            ? `تم إرسال الدعوة إلى ${inviteEmail} بدور ${inviteRole} بنجاح.${tokenNote}`
+            : `Invitation sent to ${inviteEmail} as ${inviteRole} successfully.${tokenNote}`
         );
         setInviteEmail("");
-        setCustomMsg("");
         await loadData();
       } else {
         setError(res.errorMessage || "Failed to create invitation");
@@ -148,7 +162,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
     setError(null);
     setMessage(null);
     try {
-      const res = await apiClient.acceptInvitation({ invitation_token: acceptToken.trim() });
+      const res = await apiClient.acceptInvitation({ invite_token: acceptToken.trim() });
       if (res.ok) {
         setMessage(isAr ? "تم قبول الدعوة بنجاح!" : "Invitation accepted successfully!");
         setAcceptToken("");
@@ -236,19 +250,6 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                 <option value="viewer">viewer (مشاهد)</option>
               </select>
             </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                {isAr ? "رسالة مخصصة (اختياري)" : "Custom Message (Optional)"}
-              </label>
-              <input
-                type="text"
-                value={customMsg}
-                onChange={(e) => setCustomMsg(e.target.value)}
-                placeholder={isAr ? "مرحباً بك في فريق المحاسبة" : "Welcome to the finance team"}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-              />
-            </div>
           </div>
 
           <button
@@ -312,24 +313,27 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  invitations.map((inv) => (
+                  invitations.map((inv) => {
+                    const statusUpper = inv.status.toUpperCase();
+                    const expiresRaw = (inv as { expires_at?: string }).expires_at ?? inv.expires_at_utc;
+                    return (
                     <tr key={inv.id}>
                       <td className="py-2 px-3 font-medium text-slate-900 dark:text-slate-100">{inv.invited_email}</td>
                       <td className="py-2 px-3">{inv.role_code}</td>
                       <td className="py-2 px-3">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          inv.status === "pending"
+                          statusUpper === "PENDING"
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                            : inv.status === "accepted"
+                            : statusUpper === "ACCEPTED"
                             ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                         }`}>
                           {inv.status}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-slate-500">{new Date(inv.expires_at_utc).toLocaleDateString()}</td>
+                      <td className="py-2 px-3 text-slate-500">{expiresRaw ? new Date(expiresRaw).toLocaleDateString() : "—"}</td>
                       <td className="py-2 px-3 text-end">
-                        {inv.status === "pending" && canManageMembers && (
+                        {statusUpper === "PENDING" && canManageMembers && (
                           <button
                             type="button"
                             data-testid="team-invitation-revoke"
@@ -341,7 +345,8 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                         )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

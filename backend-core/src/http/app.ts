@@ -1,6 +1,7 @@
 import { runWithIdentity } from "../security/identity-context.js";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { Context } from "hono";
 import { AccountingConstraintError, MoneyOverflowError } from "../accounting/money-engine.js";
 import {
@@ -1039,6 +1040,54 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     const safeLimit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, Math.floor(limitParam))) : 100;
     const safeOffset = Number.isFinite(offsetParam) ? Math.max(0, Math.floor(offsetParam)) : 0;
 
+    const querySchema = z
+      .object({
+        action: z.string().trim().min(1).max(120).optional(),
+        entity_table: z.string().trim().min(1).max(120).optional(),
+        actor: z.string().trim().min(1).max(120).optional(),
+        date_from: z
+          .string()
+          .trim()
+          .refine((v) => !Number.isNaN(Date.parse(v)), {
+            message: "date_from must be a valid ISO date or timestamp.",
+          })
+          .optional(),
+        date_to: z
+          .string()
+          .trim()
+          .refine((v) => !Number.isNaN(Date.parse(v)), {
+            message: "date_to must be a valid ISO date or timestamp.",
+          })
+          .optional(),
+      })
+      .refine(
+        (q) => {
+          if (q.date_from && q.date_to) {
+            return Date.parse(q.date_from) <= Date.parse(q.date_to);
+          }
+          return true;
+        },
+        { message: "date_from must be less than or equal to date_to." }
+      );
+
+    const rawQuery: Record<string, string | undefined> = {
+      action: c.req.query("action") || undefined,
+      entity_table: c.req.query("entity_table") || undefined,
+      actor: c.req.query("actor") || undefined,
+      date_from: c.req.query("date_from") || undefined,
+      date_to: c.req.query("date_to") || undefined,
+    };
+    const parsedQuery = querySchema.safeParse(rawQuery);
+    if (!parsedQuery.success) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid audit-events query parameters.", {
+        issues: parsedQuery.error.issues.map((i) => ({
+          path: i.path.join("."),
+          message: i.message,
+        })),
+      });
+    }
+    const q = parsedQuery.data;
+
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
       accountingEntityId: aeId,
@@ -1050,14 +1099,22 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     if (!persistence.listAuditEvents) {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");
     }
+    const filterParams = {
+      accountingEntityId: aeId,
+      ...(q.action !== undefined ? { action: q.action } : {}),
+      ...(q.entity_table !== undefined ? { entityTable: q.entity_table } : {}),
+      ...(q.actor !== undefined ? { actor: q.actor } : {}),
+      ...(q.date_from !== undefined ? { dateFrom: q.date_from } : {}),
+      ...(q.date_to !== undefined ? { dateTo: q.date_to } : {}),
+    };
     const [events, totalCount] = await Promise.all([
       persistence.listAuditEvents({
-        accountingEntityId: aeId,
+        ...filterParams,
         limit: safeLimit,
         offset: safeOffset,
       }),
       persistence.countAuditEvents
-        ? persistence.countAuditEvents({ accountingEntityId: aeId })
+        ? persistence.countAuditEvents(filterParams)
         : Promise.resolve(0),
     ]);
     return c.json(
@@ -1086,6 +1143,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       membershipStore: deps.membershipStore,
     });
     assertPermission(ctx.actor.role_code, "audit_event.read");
+    assertPermission(ctx.actor.role_code, "audit_event.export");
     assertPermission(ctx.actor.role_code, "export.csv");
 
     const rawBody = await c.req.json().catch(() => ({}));

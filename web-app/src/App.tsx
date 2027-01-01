@@ -842,13 +842,22 @@ export const App: React.FC = () => {
   }, [apiBaseUrl, apiClient, authSession.uid, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
 
   const handleAuditPageChange = useCallback(
-    async (nextOffset: number) => {
+    async (
+      nextOffset: number,
+      filters?: {
+        readonly action?: string;
+        readonly entity_table?: string;
+        readonly actor?: string;
+        readonly date_from?: string;
+        readonly date_to?: string;
+      }
+    ) => {
       const aeId = tenantContext.accountingEntityId.trim();
       if (!aeId || !isOnline) return;
       const expectedGen = syncContextRef.current.generation;
       const expectedAeId = aeId;
       try {
-        const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset);
+        const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset, filters);
         if (
           syncContextRef.current.generation !== expectedGen ||
           syncContextRef.current.accountingEntityId !== expectedAeId
@@ -856,12 +865,25 @@ export const App: React.FC = () => {
           return;
         }
         if (res.ok && res.data) {
+          setResourceErrors((prev) => {
+            const next = { ...prev };
+            delete next.audit;
+            return next;
+          });
           setAuditEvents(res.data.events);
           setAuditTotalCount(res.data.total_count ?? res.data.events.length);
           setAuditOffset(nextOffset);
+        } else {
+          setResourceErrors((prev) => ({
+            ...prev,
+            audit: res.errorMessage ?? `Failed to load audit events (HTTP ${res.status})`,
+          }));
         }
-      } catch {
-        // Keep current page intact on transient failure
+      } catch (err) {
+        setResourceErrors((prev) => ({
+          ...prev,
+          audit: err instanceof Error ? err.message : "Failed to load audit events",
+        }));
       }
     },
     [apiClient, auditPageLimit, isOnline, tenantContext.accountingEntityId]
@@ -1297,16 +1319,32 @@ export const App: React.FC = () => {
               onRetryAudit={() => {
                 void handleSyncFromBackend();
               }}
-              onAuditPageChange={(nextOffset) => {
-                void handleAuditPageChange(nextOffset);
+              onAuditPageChange={(nextOffset, filters) => {
+                void handleAuditPageChange(nextOffset, filters);
               }}
-              onExportAuditCsv={({ rowCount, actionFilter }) => {
+              onExportAuditCsv={async ({ rowCount, actionFilter }) => {
                 const aeId = tenantContext.accountingEntityId.trim();
-                if (!aeId) return;
-                void apiClient.recordAuditCsvExport(aeId, {
-                  row_count: rowCount,
-                  ...(actionFilter ? { action_filter: actionFilter } : {}),
-                });
+                if (!aeId) return false;
+                try {
+                  const res = await apiClient.recordAuditCsvExport(aeId, {
+                    row_count: rowCount,
+                    ...(actionFilter ? { action_filter: actionFilter } : {}),
+                  });
+                  if (!res.ok) {
+                    setResourceErrors((prev) => ({
+                      ...prev,
+                      audit: res.errorMessage ?? `Audit CSV export forbidden (HTTP ${res.status})`,
+                    }));
+                    return false;
+                  }
+                  return true;
+                } catch (err) {
+                  setResourceErrors((prev) => ({
+                    ...prev,
+                    audit: err instanceof Error ? err.message : "Audit CSV export failed",
+                  }));
+                  return false;
+                }
               }}
             />
           ) : governanceSubTab === "approvals" ? (

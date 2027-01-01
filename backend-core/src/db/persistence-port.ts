@@ -273,10 +273,20 @@ export interface MizanPersistencePort {
     readonly accountingEntityId: string;
     readonly limit: number;
     readonly offset?: number;
+    readonly action?: string;
+    readonly entityTable?: string;
+    readonly actor?: string;
+    readonly dateFrom?: string;
+    readonly dateTo?: string;
   }): Promise<readonly Record<string, unknown>[]>;
 
   countAuditEvents?(params: {
     readonly accountingEntityId: string;
+    readonly action?: string;
+    readonly entityTable?: string;
+    readonly actor?: string;
+    readonly dateFrom?: string;
+    readonly dateTo?: string;
   }): Promise<number>;
 
   recordAuditCsvExport?(params: {

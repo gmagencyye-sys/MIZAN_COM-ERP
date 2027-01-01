@@ -544,28 +544,6 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
     await loadCatalog();
   };
 
-  const handleUpdateModuleEntitlement = async (
-    mod: UniversalModuleRuntimeStatus,
-    status: "ENABLED" | "DISABLED" | "SUSPENDED"
-  ) => {
-    setMutatingModuleCode(mod.module_code);
-    setFeedbackBanner(null);
-    const res = await apiClient.setModuleEntitlement(aeId, mod.module_code, { status });
-    setMutatingModuleCode(null);
-    if (!res.ok) {
-      setFeedbackBanner({
-        ok: false,
-        message: res.errorMessage || `Failed to update entitlement for ${mod.module_code}.`,
-      });
-      return;
-    }
-    setFeedbackBanner({
-      ok: true,
-      message: `${mod.module_code} entitlement → ${status}`,
-    });
-    await loadCatalog();
-  };
-
   const handleReserveQuota = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedbackBanner(null);
@@ -1378,22 +1356,21 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         </button>
                         <button
                           type="button"
-                          disabled={mutatingModuleCode === mod.module_code}
-                          onClick={() =>
-                            void handleUpdateModuleEntitlement(
-                              mod,
-                              mod.entitled ? "SUSPENDED" : "ENABLED"
-                            )
+                          disabled
+                          title={
+                            isAr
+                              ? "الاستحقاق مملوك للمنصة (W0-A)"
+                              : "Platform-owned entitlement (W0-A)"
                           }
-                          className={primaryBtnClass}
+                          className={`${secondaryBtnClass} opacity-50 cursor-not-allowed`}
                         >
                           {mod.entitled
                             ? isAr
-                              ? "تعليق الاستحقاق"
-                              : "Suspend Entitlement"
+                              ? "مستحق (المنصة)"
+                              : "Entitled (Platform)"
                             : isAr
-                              ? "منح الاستحقاق"
-                              : "Enable Entitlement"}
+                              ? "غير مستحق / غير متاح"
+                              : "Not entitled / Unavailable"}
                         </button>
                       </div>
                     </div>

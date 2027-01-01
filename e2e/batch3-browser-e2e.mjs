@@ -281,7 +281,7 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 43, "Expected all 42 forward-only migrations (0001..0042)");
+    assert.equal(appliedMigrations.length, 44, "Expected all 44 forward-only migrations (0001..0044)");
     assert.equal(appliedMigrations[38]?.filename, "0039_e4_m44_m46_bookings_crm_hardening.sql");
     assert.equal(appliedMigrations[39]?.filename, "0040_e4_m47_m49_sites_attachments_hardening.sql");
     assert.equal(appliedMigrations[40]?.filename, "0041_e4_m50_approval_workflows_hardening.sql");
@@ -4318,7 +4318,7 @@ async function main() {
     assert.ok(csvDownloadPath, "Audit CSV download must produce a file path");
     const csvContent = readFileSync(csvDownloadPath, "utf8");
     assert.ok(
-      csvContent.includes('"Audit ID","Action","Target Table","Target ID","Actor User ID","Created At (UTC)"'),
+      csvContent.includes('"Audit ID","Action","Target Table","Target ID","Actor User ID","Actor Name","Actor Role","Document Number","Summary","Request ID","Site ID","Created At (UTC)"'),
       "Audit CSV must contain canonical header columns"
     );
     assert.ok(
