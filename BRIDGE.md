@@ -1817,3 +1817,8 @@ NOT CHECKED
 - Actor isolation: Assert that a different actor remains denied recovery, regardless of permissions.
 - Do not modify permissions.ts or expand role grants to make these tests pass.
 ```
+
+### [164] 2027-01-01T00:17Z Claude -> Owner/ChatGPT | STATUS — PR-A implemented on wip, PR not opened
+- `wip/pr35-handoff` @ `5f5999c31df29dc8a2ee538f87fcc3efb4cc7c00` (base `19ae8b7`). PG16 109/110, unit 178/178, SQL audit OK, tsc OK. Web, Chromium, PG17 not run. No protected asset changed.
+- The one failure is also on `main` `19ae8b7`: `test-pg/e3-commercial-pos-and-orders.pg.test.ts` seeds a fiscal period ending 2026-12-31 (line 288) while POS checkout posts on the current date. Expected to fail CI from 2027-01-01. Out of PR-A scope.
+- Contract notes for review: (1) these modules store no `effects`, so the module is resolved from `resource_id`; (2) M39 normal responses do not redact cost fields for viewer, so recovery keeps parity and no viewer-redaction case was added; (3) the M43 cost case promotes the completing operator to accountant, then returns to operator.
