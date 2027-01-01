@@ -357,6 +357,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
           <DataTableToolbar
             testId="audit-log-toolbar"
             searchId="audit-log-search"
+            statusId="audit-log-action-filter"
             locale={locale}
             searchValue={auditQuery}
             onSearchChange={(val) => {
@@ -371,6 +372,15 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 ? "بحث باسم المنفّذ أو معرّفه..."
                 : "Search by actor name or ID..."
             }
+            statusOptions={auditActionOptions}
+            statusValue={auditActionFilter}
+            onStatusChange={(val) => {
+              setAuditActionFilter(val);
+              onAuditPageChange?.(0, {
+                ...activeAuditFilters,
+                ...(val.trim() ? { action: val.trim() } : { action: undefined }),
+              });
+            }}
             hasActiveFilters={hasAuditFilters}
             onClearFilters={clearAuditFilters}
           />
