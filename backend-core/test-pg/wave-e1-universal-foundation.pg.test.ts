@@ -585,7 +585,8 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
     });
     assert.equal(cat2.status, 200);
     const cat2Modules = ((await cat2.json()) as any).data.modules as any[];
-    assert.equal(cat2Modules.find((m) => m.module_code === "M44").entitled, false);
+    assert.equal(cat2Modules.find((m) => m.module_code === "M44").entitled, true);
+    assert.equal(cat2Modules.find((m) => m.module_code === "M59").entitled, false);
 
     const cfgList2 = await app2.request(`/api/v1/entities/${aeA}/config`, {
       headers: { Authorization: `Bearer ${tokenOwnerA}` },
