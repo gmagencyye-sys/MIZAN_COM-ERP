@@ -2163,6 +2163,17 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       return withUniversalTx(
         { accountingEntityId, principalId: auditCtx?.principalId ?? null },
         async (tx) => {
+          const existingRes = await tx.query<{ status: string }>(
+            `SELECT status FROM public.registered_devices WHERE id = $1 AND accounting_entity_id = $2 FOR UPDATE`,
+            [deviceId, accountingEntityId]
+          );
+          const existing = existingRes.rows[0];
+          if (!existing) {
+            throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
+          }
+          if (existing.status === "REVOKED" && status !== "REVOKED") {
+            throw new UniversalFoundationError(409, "CONFLICT", "Cannot reactivate a permanently REVOKED device.");
+          }
           const res = await tx.query<any>(
             `UPDATE public.registered_devices
              SET status = $3,
@@ -2172,10 +2183,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
              RETURNING *`,
             [deviceId, accountingEntityId, status, reason ?? null]
           );
-          const d = res.rows[0];
-          if (!d) {
-            throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
-          }
+          const d = res.rows[0]!;
           if (auditCtx) {
             await appendUniversalAudit(tx, {
               accountingEntityId,
