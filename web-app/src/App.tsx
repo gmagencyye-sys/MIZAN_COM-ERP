@@ -10,6 +10,7 @@ import {
   BackendNotConfiguredError,
   UntrustedOriginError,
   MizanWebApiClient,
+  type AuditEventFilters,
   type AuditEventRecord,
   type Batch3DepreciationRun,
   type Batch3ExchangeRate,
@@ -142,6 +143,9 @@ export const App: React.FC = () => {
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [auditTotalCount, setAuditTotalCount] = useState<number>(0);
   const [auditOffset, setAuditOffset] = useState<number>(0);
+  const [auditFilters, setAuditFilters] = useState<AuditEventFilters>({});
+  const auditFiltersRef = useRef<AuditEventFilters>({});
+  const auditRequestSeqRef = useRef(0);
   const auditPageLimit = 25;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
@@ -187,6 +191,8 @@ export const App: React.FC = () => {
     setAuditEvents([]);
     setAuditTotalCount(0);
     setAuditOffset(0);
+    setAuditFilters({});
+    auditFiltersRef.current = {};
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
     setTreasuryData(EMPTY_TREASURY_BUNDLE);
@@ -690,7 +696,7 @@ export const App: React.FC = () => {
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
         apiClient.getRbacCatalog(aeId),
-        apiClient.getAuditEvents(aeId, auditPageLimit),
+        apiClient.getAuditEvents(aeId, auditPageLimit, 0, auditFiltersRef.current),
         apiClient.listCustomers(aeId, true),
         apiClient.listUoms(aeId),
         apiClient.listItems(aeId, true),
@@ -842,22 +848,19 @@ export const App: React.FC = () => {
   }, [apiBaseUrl, apiClient, authSession.uid, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
 
   const handleAuditPageChange = useCallback(
-    async (
-      nextOffset: number,
-      filters?: {
-        readonly action?: string;
-        readonly entity_table?: string;
-        readonly actor?: string;
-        readonly date_from?: string;
-        readonly date_to?: string;
-      }
-    ) => {
+    async (nextOffset: number, filters?: AuditEventFilters) => {
       const aeId = tenantContext.accountingEntityId.trim();
       if (!aeId || !isOnline) return;
       const expectedGen = syncContextRef.current.generation;
       const expectedAeId = aeId;
+      const nextFilters = filters ?? {};
+      auditFiltersRef.current = nextFilters;
+      setAuditFilters(nextFilters);
+      // Only the newest request may write: typing fires one request per keystroke.
+      const requestSeq = ++auditRequestSeqRef.current;
       try {
         const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset, filters);
+        if (requestSeq !== auditRequestSeqRef.current) return;
         if (
           syncContextRef.current.generation !== expectedGen ||
           syncContextRef.current.accountingEntityId !== expectedAeId
@@ -880,6 +883,7 @@ export const App: React.FC = () => {
           }));
         }
       } catch (err) {
+        if (requestSeq !== auditRequestSeqRef.current) return;
         setResourceErrors((prev) => ({
           ...prev,
           audit: err instanceof Error ? err.message : "Failed to load audit events",
@@ -1313,6 +1317,7 @@ export const App: React.FC = () => {
               auditTotalCount={auditTotalCount}
               auditLimit={auditPageLimit}
               auditOffset={auditOffset}
+              auditFilters={auditFilters}
               isLoading={isSyncing}
               loadError={resourceErrors.audit ?? null}
               hasContext={Boolean(tenantContext.accountingEntityId.trim())}

@@ -2242,7 +2242,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         conditions.push(`entity_table = $${values.length}`);
       }
       if (actor) {
-        values.push(`%${actor}%`);
+        values.push(`%${actor.replace(/[\\%_]/g, "\\$&")}%`);
         conditions.push(`(actor_name ILIKE $${values.length} OR actor_user_id::text ILIKE $${values.length})`);
       }
       if (dateFrom) {
@@ -2283,7 +2283,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         conditions.push(`entity_table = $${values.length}`);
       }
       if (actor) {
-        values.push(`%${actor}%`);
+        values.push(`%${actor.replace(/[\\%_]/g, "\\$&")}%`);
         conditions.push(`(actor_name ILIKE $${values.length} OR actor_user_id::text ILIKE $${values.length})`);
       }
       if (dateFrom) {

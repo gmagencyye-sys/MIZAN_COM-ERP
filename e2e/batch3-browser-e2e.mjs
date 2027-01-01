@@ -4355,6 +4355,78 @@ async function main() {
     ]);
 
 
+    // PR-E1-Alpha M48/M55 — live RBAC counters, off-page server filtering, filtered CSV, and fail-closed export.
+    await checkerPage.waitForFunction(() => /257\D+\(\d+\D+\+ \d+/.test(document.body.textContent ?? ""));
+    const e1RbacCounts = await checkerPage.evaluate(() =>
+      (document.body.textContent ?? "").match(/257\D+\((\d+)\D+\+ (\d+)/).slice(1).map(Number)
+    );
+    assert.equal(e1RbacCounts[0] + e1RbacCounts[1], 257, "RBAC core + media/identity counters must add up");
+    assert.equal(await checkerPage.locator('[data-testid="rbac-empty"]').count(), 0, "RBAC rows must render");
+
+    await pool.query(
+      `INSERT INTO public.audit_logs (id, accounting_entity_id, actor_user_id, actor_name, actor_role, action,
+         entity_table, entity_id, summary, request_id, created_at_utc)
+       VALUES ($1, $2, $3, 'Offpage Actor', 'owner', 'e2e.offpage', 'e2e_offpage_marker', $2, 'Off-page row', 'req-offpage', '2000-01-01T23:00:00Z')`,
+      [randomUUID(), aeId, checkerId]
+    );
+    const e1TableText = () => checkerPage.locator('[data-testid="audit-events-table"] tbody').textContent();
+    assert.ok(!(await e1TableText()).includes("e2e.offpage"), "Marker must not be on the first unfiltered page");
+    await checkerPage.fill('[data-testid="audit-filter-date-from"]', "2000-01-01");
+    await checkerPage.fill('[data-testid="audit-filter-date-to"]', "2000-01-01");
+    await checkerPage.fill('[data-testid="audit-filter-entity-table"]', "e2e_offpage_marker");
+    await checkerPage.waitForFunction(() => {
+      const rows = document.querySelectorAll('[data-testid="audit-events-table"] tbody tr');
+      return rows.length === 1 && (rows[0].textContent ?? "").includes("e2e.offpage");
+    });
+    assert.ok((await e1TableText()).includes("Offpage Actor"), "Server actor_name must be visible");
+
+    const e1ExportCount = async () =>
+      (await pool.query(
+        "SELECT count(*)::int AS n FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'audit_log.export_csv'",
+        [aeId]
+      )).rows[0].n;
+    const e1ExportsBefore = await e1ExportCount();
+    const [e1Download] = await Promise.all([
+      checkerPage.waitForEvent("download"),
+      checkerPage.click('[data-testid="audit-export-csv-btn"]'),
+    ]);
+    const e1CsvLines = readFileSync(await e1Download.path(), "utf8").trim().split("\r\n");
+    assert.equal(e1CsvLines.length, 2, "CSV must hold the header and exactly the filtered row");
+    assert.ok(e1CsvLines[1].includes("e2e.offpage") && e1CsvLines[1].includes("Offpage Actor"));
+    assert.equal(await e1ExportCount(), e1ExportsBefore + 1, "Owner export must be recorded");
+
+    // A server refusal must not produce a file, and must be shown to the user.
+    let e1Downloads = 0;
+    const e1OnDownload = () => { e1Downloads += 1; };
+    checkerPage.on("download", e1OnDownload);
+    const e1ExportRoute = `**/api/v1/entities/${aeId}/audit-events/export-csv`;
+    await checkerPage.route(e1ExportRoute, (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        headers: { "access-control-allow-origin": viteOrigin },
+        body: JSON.stringify({ ok: false, error: { code: "FORBIDDEN", message: "E1 export refused" } }),
+      })
+    );
+    await checkerPage.click('[data-testid="audit-export-csv-btn"]');
+    await checkerPage.waitForSelector('[data-testid="audit-error"]');
+    await checkerPage.waitForTimeout(1000);
+    assert.equal(e1Downloads, 0, "A refused export must download nothing");
+    checkerPage.off("download", e1OnDownload);
+    await checkerPage.unroute(e1ExportRoute);
+    await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
+    await checkerPage.waitForSelector('[data-testid="audit-events-table"]');
+
+    // Accountant: no export in the UI, 403 from the real server, nothing recorded.
+    await syncPageToTab(makerPage, "nav-governance");
+    await makerPage.waitForSelector('[data-testid="audit-events-table"]');
+    assert.equal(await makerPage.locator('[data-testid="audit-export-csv-btn"]').isDisabled(), true);
+    const e1ExportsBeforeDenied = await e1ExportCount();
+    const e1Denied = await signedApiRequest(makerAuth.idToken, "POST", "/audit-events/export-csv", { row_count: 1 });
+    assert.equal(e1Denied.status, 403, "Accountant export-csv must be refused");
+    assert.equal(await e1ExportCount(), e1ExportsBeforeDenied);
+    console.log("E1_ALPHA_M48_M55_BROWSER_E2E=PASS (RBAC counters, off-page server filter, filtered CSV, refused export, accountant 403)");
+
     // E4 Slice 3 — Chromium M39 vertical flow: asset, lease, M28 receipts/refund, PostgreSQL and reload.
     const m39Suffix = randomBytes(4).toString("hex").toUpperCase();
     const m39AssetCode = "M39-E2E-ASSET-" + m39Suffix;

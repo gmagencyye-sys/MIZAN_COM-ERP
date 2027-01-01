@@ -1040,33 +1040,33 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     const safeLimit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, Math.floor(limitParam))) : 100;
     const safeOffset = Number.isFinite(offsetParam) ? Math.max(0, Math.floor(offsetParam)) : 0;
 
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "audit_event.read");
+
+    // Strict ISO only: a calendar date or an offset timestamp. A date-only bound covers the whole UTC day.
+    const auditDateBound = (field: string, dayTime: string) =>
+      z
+        .union([z.iso.date(), z.iso.datetime({ offset: true })], {
+          error: `${field} must be a valid ISO date or timestamp.`,
+        })
+        .transform((v) => (v.length === 10 ? `${v}T${dayTime}Z` : v))
+        .optional();
+
     const querySchema = z
       .object({
         action: z.string().trim().min(1).max(120).optional(),
         entity_table: z.string().trim().min(1).max(120).optional(),
         actor: z.string().trim().min(1).max(120).optional(),
-        date_from: z
-          .string()
-          .trim()
-          .refine((v) => !Number.isNaN(Date.parse(v)), {
-            message: "date_from must be a valid ISO date or timestamp.",
-          })
-          .optional(),
-        date_to: z
-          .string()
-          .trim()
-          .refine((v) => !Number.isNaN(Date.parse(v)), {
-            message: "date_to must be a valid ISO date or timestamp.",
-          })
-          .optional(),
+        date_from: auditDateBound("date_from", "00:00:00.000000"),
+        date_to: auditDateBound("date_to", "23:59:59.999999"),
       })
       .refine(
-        (q) => {
-          if (q.date_from && q.date_to) {
-            return Date.parse(q.date_from) <= Date.parse(q.date_to);
-          }
-          return true;
-        },
+        (q) => !q.date_from || !q.date_to || Date.parse(q.date_from) <= Date.parse(q.date_to),
         { message: "date_from must be less than or equal to date_to." }
       );
 
@@ -1087,14 +1087,6 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       });
     }
     const q = parsedQuery.data;
-
-    const ctx = await authenticateAndResolveContext({
-      authorizationHeader: c.req.header("Authorization"),
-      accountingEntityId: aeId,
-      tokenVerifier: deps.tokenVerifier,
-      membershipStore: deps.membershipStore,
-    });
-    assertPermission(ctx.actor.role_code, "audit_event.read");
 
     if (!persistence.listAuditEvents) {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");

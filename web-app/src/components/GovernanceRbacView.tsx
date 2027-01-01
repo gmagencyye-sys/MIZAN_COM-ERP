@@ -6,7 +6,8 @@ import {
   type LocaleCode,
 } from "../domain/i18n";
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
-import type { AuditEventRecord, RbacCatalogResponse } from "../api/mizanApiClient";
+import type { AuditEventFilters, AuditEventRecord, RbacCatalogResponse } from "../api/mizanApiClient";
+import { runGatedAuditExport } from "../domain/auditExport";
 import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { TableSummaryBar } from "./ui/TableSummaryBar";
 import { DataTableToolbar } from "./ui/DataTableToolbar";
@@ -29,16 +30,8 @@ interface GovernanceRbacViewProps {
   readonly loadError?: string | null;
   readonly hasContext?: boolean;
   readonly onRetryAudit?: () => void;
-  readonly onAuditPageChange?: (
-    nextOffset: number,
-    filters?: {
-      readonly action?: string;
-      readonly entity_table?: string;
-      readonly actor?: string;
-      readonly date_from?: string;
-      readonly date_to?: string;
-    }
-  ) => void;
+  readonly auditFilters?: AuditEventFilters;
+  readonly onAuditPageChange?: (nextOffset: number, filters?: AuditEventFilters) => void;
   readonly onExportAuditCsv?: (details: {
     rowCount: number;
     actionFilter: string;
@@ -85,36 +78,24 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   loadError = null,
   hasContext = true,
   onRetryAudit,
+  auditFilters,
   onAuditPageChange,
   onExportAuditCsv,
 }) => {
   const isAr = locale === "ar";
   const [permQuery, setPermQuery] = useState("");
-  const [auditQuery, setAuditQuery] = useState("");
-  const [auditActionFilter, setAuditActionFilter] = useState("");
-  const [auditEntityTableFilter, setAuditEntityTableFilter] = useState("");
-  const [auditDateFrom, setAuditDateFrom] = useState("");
-  const [auditDateTo, setAuditDateTo] = useState("");
+  const [auditQuery, setAuditQuery] = useState(auditFilters?.actor ?? "");
+  const [auditActionFilter, setAuditActionFilter] = useState(auditFilters?.action ?? "");
+  const [auditEntityTableFilter, setAuditEntityTableFilter] = useState(auditFilters?.entity_table ?? "");
+  const [auditDateFrom, setAuditDateFrom] = useState(auditFilters?.date_from ?? "");
+  const [auditDateTo, setAuditDateTo] = useState(auditFilters?.date_to ?? "");
   const [exportingCsv, setExportingCsv] = useState(false);
 
-  const catalogItems = useMemo(
-    () => rbacCatalog?.catalog ?? rbacCatalog?.permissions ?? [],
-    [rbacCatalog]
-  );
-  const coreCount = useMemo(
-    () => rbacCatalog?.core_count ?? catalogItems.filter((p) => p.category === "core").length,
-    [rbacCatalog, catalogItems]
-  );
-  const mediaIdentityCount = useMemo(
-    () =>
-      rbacCatalog?.media_identity_count ??
-      catalogItems.filter((p) => p.category === "media_identity").length,
-    [rbacCatalog, catalogItems]
-  );
-  const canExportAuditCsv = useMemo(
-    () => (rbacCatalog ? rbacCatalog.actor_permissions.includes("audit_event.export") : true),
-    [rbacCatalog]
-  );
+  const catalogItems = useMemo(() => rbacCatalog?.catalog ?? [], [rbacCatalog]);
+  const coreCount = catalogItems.filter((p) => p.category === "core").length;
+  const mediaIdentityCount = catalogItems.filter((p) => p.category === "media_identity").length;
+  // Fail closed: without the server-reported grants there is no export.
+  const canExportAuditCsv = rbacCatalog?.actor_permissions?.includes("audit_event.export") ?? false;
 
   const activeAuditFilters = useMemo(
     () => ({
@@ -146,11 +127,23 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   }, [catalogItems, permQuery]);
 
   const auditActionOptions = useMemo(
-    () => Array.from(new Set(auditEvents.map((ev) => ev.action_type).filter(Boolean))).sort(),
-    [auditEvents]
+    () =>
+      Array.from(
+        new Set([...auditEvents.map((ev) => ev.action_type), auditActionFilter].filter(Boolean))
+      ).sort(),
+    [auditEvents, auditActionFilter]
   );
 
   const displayedAuditEvents = auditEvents;
+  const hasAuditFilters = Object.keys(activeAuditFilters).length > 0;
+  const clearAuditFilters = () => {
+    setAuditQuery("");
+    setAuditActionFilter("");
+    setAuditEntityTableFilter("");
+    setAuditDateFrom("");
+    setAuditDateTo("");
+    onAuditPageChange?.(0, {});
+  };
 
   const handleExportAuditCsv = async () => {
     if (!canExportAuditCsv || exportingCsv) return;
@@ -184,15 +177,16 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
         ev.site_id ?? "",
         ev.created_at,
       ]);
-      if (onExportAuditCsv) {
-        const allowed = await onExportAuditCsv({
-          rowCount: rows.length,
-          actionFilter: auditActionFilter,
-          searchQuery: auditQuery.trim(),
-        });
-        if (allowed === false) return;
-      }
-      triggerCsvDownload("mizan-audit-log.csv", buildSafeCsv(headers, rows));
+      await runGatedAuditExport({
+        canExport: canExportAuditCsv && Boolean(onExportAuditCsv),
+        record: async () =>
+          (await onExportAuditCsv?.({
+            rowCount: rows.length,
+            actionFilter: auditActionFilter,
+            searchQuery: auditQuery.trim(),
+          })) === true,
+        download: () => triggerCsvDownload("mizan-audit-log.csv", buildSafeCsv(headers, rows)),
+      });
     } finally {
       setExportingCsv(false);
     }
@@ -373,21 +367,8 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 ...(val.trim() ? { action: val.trim() } : { action: undefined }),
               });
             }}
-            hasActiveFilters={Boolean(
-              auditQuery.trim() ||
-                auditActionFilter ||
-                auditEntityTableFilter.trim() ||
-                auditDateFrom.trim() ||
-                auditDateTo.trim()
-            )}
-            onClearFilters={() => {
-              setAuditQuery("");
-              setAuditActionFilter("");
-              setAuditEntityTableFilter("");
-              setAuditDateFrom("");
-              setAuditDateTo("");
-              onAuditPageChange?.(0, {});
-            }}
+            hasActiveFilters={hasAuditFilters}
+            onClearFilters={clearAuditFilters}
           />
 
           <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -473,20 +454,17 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
             <EmptyOrErrorState
               state="empty"
               locale={locale}
-              isFiltered={Boolean(auditQuery.trim() || auditActionFilter)}
-              onClearFilters={() => {
-                setAuditQuery("");
-                setAuditActionFilter("");
-              }}
+              isFiltered={hasAuditFilters}
+              onClearFilters={clearAuditFilters}
               title={
-                auditQuery.trim() || auditActionFilter
+                hasAuditFilters
                   ? dict.stateFilteredEmptyTitle
                   : isAr
                     ? "لا توجد أحداث تدقيق مسجّلة بعد"
                     : "No audit events recorded yet"
               }
               description={
-                auditQuery.trim() || auditActionFilter
+                hasAuditFilters
                   ? dict.stateFilteredEmptyBody
                   : isAr
                     ? "تظهر هنا تلقائياً جميع العمليات المحاسبية والإدارية المعتمدة."
@@ -528,6 +506,8 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                             <div>table: {ev.target_table}</div>
                             <div>target_id: {ev.target_id}</div>
                             <div>event_id: {ev.id}</div>
+                            {ev.request_id ? <div>request_id: {ev.request_id}</div> : null}
+                            {ev.site_id ? <div>site_id: {ev.site_id}</div> : null}
                           </div>
                         </details>
                       </td>
@@ -538,10 +518,16 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                         <div dir="ltr" className="font-mono-tabular text-[11px] text-slate-500 text-start">
                           #{ev.target_id.slice(0, 8)}
                         </div>
+                        {ev.document_number ? (
+                          <div dir="ltr" className="font-mono-tabular text-[11px] text-start">{ev.document_number}</div>
+                        ) : null}
+                        {ev.summary ? <div className="text-[11px] text-slate-500">{ev.summary}</div> : null}
                       </td>
                       {/* Never invent or fabricate actor names — always show the exact server actor identifier */}
                       <td dir="ltr" className="py-2.5 px-4 font-mono-tabular text-start break-all">
-                        {ev.actor_user_id}
+                        {ev.actor_name ? <div className="font-sans font-medium">{ev.actor_name}</div> : null}
+                        {ev.actor_role ? <div className="text-[11px] text-slate-500">{ev.actor_role}</div> : null}
+                        <div>{ev.actor_user_id}</div>
                       </td>
                       <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular whitespace-nowrap">
                         {formatAuditTimestamp(ev.created_at)}
@@ -576,6 +562,18 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                   ltr
                   mono
                 />
+                {(
+                  [
+                    ["actor_name", ev.actor_name],
+                    ["actor_role", ev.actor_role],
+                    ["document_number", ev.document_number],
+                    ["summary", ev.summary],
+                    ["request_id", ev.request_id],
+                    ["site_id", ev.site_id],
+                  ] as const
+                ).map(([label, value]) =>
+                  value ? <MobileRecordField key={label} label={label} value={value} /> : null
+                )}
               </MobileRecordCard>
             )}
           />

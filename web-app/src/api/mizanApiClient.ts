@@ -191,9 +191,6 @@ export interface RbacCatalogResponse {
   readonly actor_role: string;
   readonly actor_permissions: readonly string[];
   readonly catalog: readonly RbacCatalogPermissionItem[];
-  readonly core_count?: number;
-  readonly media_identity_count?: number;
-  readonly permissions?: readonly RbacCatalogPermissionItem[];
 }
 
 export interface AuditEventRecord {
@@ -211,6 +208,14 @@ export interface AuditEventRecord {
   readonly site_id?: string;
 }
 
+export interface AuditEventFilters {
+  readonly action?: string;
+  readonly entity_table?: string;
+  readonly actor?: string;
+  readonly date_from?: string;
+  readonly date_to?: string;
+}
+
 export interface RawAuditEventRecord {
   readonly id?: unknown;
   readonly action_type?: unknown;
@@ -222,6 +227,12 @@ export interface RawAuditEventRecord {
   readonly actor_user_id?: unknown;
   readonly created_at?: unknown;
   readonly created_at_utc?: unknown;
+  readonly actor_name?: unknown;
+  readonly actor_role?: unknown;
+  readonly document_number?: unknown;
+  readonly summary?: unknown;
+  readonly request_id?: unknown;
+  readonly site_id?: unknown;
 }
 
 function requireNonEmptyAuditField(value: unknown, fieldName: string, eventIdHint: string): string {
@@ -236,7 +247,13 @@ export function normalizeAuditEventRecord(raw: RawAuditEventRecord): AuditEventR
     throw new Error("INVALID_AUDIT_EVENT_RECORD: audit event row must be an object");
   }
   const idHint = typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : "<unknown>";
+  const details: Record<string, string> = {};
+  for (const key of ["actor_name", "actor_role", "document_number", "summary", "request_id", "site_id"] as const) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim().length > 0) details[key] = value;
+  }
   return {
+    ...details,
     id: requireNonEmptyAuditField(raw.id, "id", idHint),
     action_type: requireNonEmptyAuditField(raw.action_type ?? raw.action, "action_type/action", idHint),
     target_table: requireNonEmptyAuditField(raw.target_table ?? raw.entity_table, "target_table/entity_table", idHint),
@@ -1658,13 +1675,7 @@ export class MizanWebApiClient {
     aeId: string,
     limit = 100,
     offset = 0,
-    filters?: {
-      readonly action?: string;
-      readonly entity_table?: string;
-      readonly actor?: string;
-      readonly date_from?: string;
-      readonly date_to?: string;
-    }
+    filters?: AuditEventFilters
   ): Promise<
     ApiHttpResult<{
       accounting_entity_id?: string;
