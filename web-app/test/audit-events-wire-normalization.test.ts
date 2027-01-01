@@ -69,6 +69,11 @@ test("M55 AuditEvents wire normalization maps canonical backend audit_logs colum
     target_id: "app-99887766-bbbb",
     actor_user_id: "principal-checker-001",
     created_at: "2026-05-31T10:20:30.000Z",
+    actor_name: "Salma Batch3 Checker",
+    actor_role: "owner",
+    document_number: "FXP-000002",
+    summary: "Approval approved for exchange_rate_proposal FXP-000002",
+    request_id: "req-1",
   });
   assert.deepEqual(res.data.events[1], {
     id: "evt-00000002-cccc",
@@ -77,6 +82,10 @@ test("M55 AuditEvents wire normalization maps canonical backend audit_logs colum
     target_id: "cfg-11223344-dddd",
     actor_user_id: "principal-checker-001",
     created_at: "2026-05-31T10:25:00.000Z",
+    actor_name: "Salma Batch3 Checker",
+    actor_role: "owner",
+    summary: "Upserted configuration accounting.default_coa_mode",
+    request_id: "req-2",
   });
 
   // Regression: GovernanceRbacView must mount and format target_table without throwing undefined.trim()

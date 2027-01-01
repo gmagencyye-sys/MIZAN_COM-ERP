@@ -198,6 +198,12 @@ export interface AuditEventRecord {
   readonly target_id: string;
   readonly actor_user_id: string;
   readonly created_at: string;
+  readonly actor_name?: string;
+  readonly actor_role?: string;
+  readonly summary?: string;
+  readonly document_number?: string;
+  readonly request_id?: string;
+  readonly site_id?: string;
 }
 
 export interface RawAuditEventRecord {
@@ -211,6 +217,12 @@ export interface RawAuditEventRecord {
   readonly actor_user_id?: unknown;
   readonly created_at?: unknown;
   readonly created_at_utc?: unknown;
+  readonly actor_name?: unknown;
+  readonly actor_role?: unknown;
+  readonly summary?: unknown;
+  readonly document_number?: unknown;
+  readonly request_id?: unknown;
+  readonly site_id?: unknown;
 }
 
 function requireNonEmptyAuditField(value: unknown, fieldName: string, eventIdHint: string): string {

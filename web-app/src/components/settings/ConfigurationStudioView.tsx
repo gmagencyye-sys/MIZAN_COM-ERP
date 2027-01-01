@@ -544,28 +544,6 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
     await loadCatalog();
   };
 
-  const handleUpdateModuleEntitlement = async (
-    mod: UniversalModuleRuntimeStatus,
-    status: "ENABLED" | "DISABLED" | "SUSPENDED"
-  ) => {
-    setMutatingModuleCode(mod.module_code);
-    setFeedbackBanner(null);
-    const res = await apiClient.setModuleEntitlement(aeId, mod.module_code, { status });
-    setMutatingModuleCode(null);
-    if (!res.ok) {
-      setFeedbackBanner({
-        ok: false,
-        message: res.errorMessage || `Failed to update entitlement for ${mod.module_code}.`,
-      });
-      return;
-    }
-    setFeedbackBanner({
-      ok: true,
-      message: `${mod.module_code} entitlement → ${status}`,
-    });
-    await loadCatalog();
-  };
-
   const handleReserveQuota = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedbackBanner(null);
