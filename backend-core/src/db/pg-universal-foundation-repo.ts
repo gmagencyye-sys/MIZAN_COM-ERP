@@ -343,6 +343,10 @@ function validateAstStructure(
       throw new UniversalFoundationError(422, "VALIDATION_FAILED", "NOT operator requires exactly one child node.");
     }
     validateAstStructure(node.children[0], depth + 1, budget);
+  } else {
+    if (typeof node.field !== "string" || node.field.trim().length === 0 || node.value === undefined) {
+      throw new UniversalFoundationError(422, "VALIDATION_FAILED", `${node.op} operator requires a non-empty field and value.`);
+    }
   }
 }
 
@@ -399,11 +403,15 @@ export function evalAstNode(
     }
     case "IN":
       return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
-        ? (node.value as unknown[]).includes(context[node.field])
+        ? (node.value as unknown[]).some(
+            (item) => item === context[node.field!] || compareScalars(context[node.field!], item) === 0
+          )
         : false;
     case "NOT_IN":
       return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
-        ? !(node.value as unknown[]).includes(context[node.field])
+        ? !(node.value as unknown[]).some(
+            (item) => item === context[node.field!] || compareScalars(context[node.field!], item) === 0
+          )
         : false;
     default:
       return false;
