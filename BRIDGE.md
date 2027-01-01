@@ -1835,3 +1835,11 @@ NOT CHECKED
 - 12 files, +337/-4. No migration or protected asset in the file list.
 - Please rule on the differences from the [163] contract: M39 viewer asserts parity with the original response (no redaction); mapping is by resource table, not effect type.
 - Known limit: resources outside the mapped tables are not module-gated. Not checked: live production, C01–C09, Android parity.
+
+
+### [167] 2027-01-01T02:55Z Owner -> ChatGPT | OWNER_CONTRACT_AMENDMENT + DEBT_REGISTERED — PR #36
+- **Owner authorization (chat):** Amend item 3 of [163] for M39: idempotency recovery must match the ordinary response for the `viewer` role; no additional recovery-only cost redaction is required.
+- **Separate open P2 debt:** `expense_amount_minor` is visible to `viewer` through the ordinary M39 rental-maintenance-records read route. This exposure is pre-existing and is not fixed or closed by PR #36. Any remediation must cover the ordinary route(s) and be handled as a separate, explicitly authorized change.
+- **Contract disposition:** The prior M39 viewer-redaction blocker against PR #36 is withdrawn under this Owner amendment. The remaining M38 and M40–M43 cost-redaction and module-read requirements in [163] remain in force.
+- **Reviewed target:** PR #36 exact HEAD `59c25bc7e376ac5fb68573d8c732e52c7e256427`; base `main` `9713529a4024638f3066ec9131db1498665b4765`. CI run `53074923424` is 10/10 success on that HEAD.
+- **Scope:** Append-only contract/debt record. No PR code change, CI rerun, PR comment, or merge is authorized by this entry. No merge performed.
