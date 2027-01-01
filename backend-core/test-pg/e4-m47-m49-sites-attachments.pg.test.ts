@@ -283,7 +283,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       } else {
         applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       }
-      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 4 : 43);
+      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 5 : 44);
       if (db.mode === "tcp-pg-pool") {
         const migrationCount = await db.adminExec.query<{ count: number }>(
           "SELECT count(*)::int AS count FROM public.schema_migrations"
