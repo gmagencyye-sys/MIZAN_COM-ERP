@@ -1007,6 +1007,51 @@ export function createPgBatch3AssetsFxPeriodRepo(
             throw new MizanApiError("CONFLICT", "Only posted expense claims can be reversed.");
           }
 
+          const reimbRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.expense_reimbursements
+             WHERE accounting_entity_id = $1 AND expense_id = $2
+             LIMIT 1`,
+            [aeId, expenseId]
+          );
+          if (reimbRes.rows.length > 0) {
+            throw new MizanApiError("CONFLICT", "Cannot reverse an expense claim that has an active reimbursement settlement.", {
+              conflict_reason: "EXPENSE_ALREADY_REIMBURSED",
+            });
+          }
+
+          const revPeriodRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.fiscal_periods
+             WHERE accounting_entity_id = $1 AND status = 'open'
+               AND start_date <= $2::date AND end_date >= $2::date
+             ORDER BY start_date DESC LIMIT 1`,
+            [aeId, payload.reversal_date]
+          );
+          const revPeriodId = revPeriodRes.rows[0]?.id;
+          if (!revPeriodId) {
+            throw new MizanApiError("PERIOD_CLOSED", "No open fiscal period covers the reversal_date.");
+          }
+
+          const origLines = await tx.query<{
+            line_no: number;
+            expense_account_id: string;
+            description: string;
+            receipt_reference: string | null;
+            amount_minor: string;
+            tax_rate_id: string | null;
+            tax_minor: string;
+            is_tax_recoverable: boolean;
+            recoverable_tax_minor: string;
+            non_recoverable_tax_minor: string;
+          }>(
+            `SELECT line_no, expense_account_id, description, receipt_reference,
+                    amount_minor::text, tax_rate_id, tax_minor::text,
+                    is_tax_recoverable, recoverable_tax_minor::text, non_recoverable_tax_minor::text
+             FROM public.expense_claim_lines
+             WHERE accounting_entity_id = $1 AND expense_id = $2
+             ORDER BY line_no ASC`,
+            [aeId, expenseId]
+          );
+
           const origJeId = String(orig["journal_entry_id"]);
           const origPostings = await tx.query<{
             account_id: string;
@@ -1028,7 +1073,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
           const je = await postBalancedJournalEntry({
             tx,
             ctx,
-            fiscalPeriodId: String(orig["fiscal_period_id"]),
+            fiscalPeriodId: revPeriodId,
             entryDate: payload.reversal_date,
             description: `Reversal of Expense ${String(orig["document_number"])} (${revDocNum}): ${payload.reason}`,
             idempotencyKey: `exp-rev-je:${idempotencyKey}`,
@@ -1075,7 +1120,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
               aeId,
               ctx.entity.site_id,
               revDocNum,
-              orig["fiscal_period_id"],
+              revPeriodId,
               payload.reversal_date,
               orig["expense_account_id"],
               orig["payee_name"],
@@ -1106,6 +1151,31 @@ export function createPgBatch3AssetsFxPeriodRepo(
               ctx.actor.role_code,
             ]
           );
+
+          for (const l of origLines.rows) {
+            await tx.query(
+              `INSERT INTO public.expense_claim_lines (
+                 id, accounting_entity_id, expense_id, line_no, expense_account_id,
+                 description, receipt_reference, amount_minor, tax_rate_id, tax_minor,
+                 is_tax_recoverable, recoverable_tax_minor, non_recoverable_tax_minor
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+              [
+                randomUUID(),
+                aeId,
+                revId,
+                l.line_no,
+                l.expense_account_id,
+                l.description,
+                l.receipt_reference,
+                l.amount_minor,
+                l.tax_rate_id,
+                l.tax_minor,
+                l.is_tax_recoverable,
+                l.recoverable_tax_minor,
+                l.non_recoverable_tax_minor,
+              ]
+            );
+          }
 
           const attribution = buildAttribution(revDocNum, ctx, nowUtcIso);
           const data = {
@@ -1249,6 +1319,11 @@ export function createPgBatch3AssetsFxPeriodRepo(
         );
         return {
           ...asset,
+          nbv_minor: (
+            BigInt(String(asset["acquisition_cost_minor"])) -
+            BigInt(String(asset["accumulated_depreciation_minor"])) -
+            BigInt(String(asset["impairment_minor"]))
+          ).toString(),
           acquisition_date: normalizeDate(asset["acquisition_date"]),
           in_service_date: asset["in_service_date"] ? normalizeDate(asset["in_service_date"]) : null,
           components: comps.rows,
@@ -1567,9 +1642,11 @@ export function createPgBatch3AssetsFxPeriodRepo(
             throw new MizanApiError("CONFLICT", "Disposed fixed assets cannot change status.");
           }
 
+          const prevImpairment = BigInt(String(asset["impairment_minor"]));
+          const prevImpairmentBase = BigInt(String(asset["impairment_base_minor"] ?? "0"));
           const impairment = payload["impairment_minor"] !== undefined
             ? parseBigIntMinorString(payload["impairment_minor"], "impairment_minor")
-            : BigInt(String(asset["impairment_minor"]));
+            : prevImpairment;
           const maxImpairment =
             BigInt(String(asset["acquisition_cost_minor"])) -
             BigInt(String(asset["salvage_value_minor"])) -
@@ -1578,16 +1655,88 @@ export function createPgBatch3AssetsFxPeriodRepo(
             throw new MizanApiError("VALIDATION_FAILED", "Impairment cannot reduce NBV below salvage value.");
           }
 
+          const baseCurr = await getBaseCurrency(tx, aeId);
+          const assetCurr = String(asset["currency_code"]);
+          const assetScale = await getCurrencyScale(tx, aeId, assetCurr);
+          const impairmentBase = impairment > 0n
+            ? computeBaseAmount(impairment, String(asset["exchange_rate"]), assetCurr, assetScale, baseCurr.code, baseCurr.minorUnitScale)
+            : 0n;
+          const impairmentBaseDelta = impairmentBase - prevImpairmentBase;
+
+          if (impairment !== prevImpairment) {
+            if (asset["capitalization_je_id"] === null) {
+              throw new MizanApiError("CONFLICT", "Fixed asset must be capitalized before recording impairment.");
+            }
+            if (impairmentBaseDelta !== 0n) {
+              const todayDate = nowUtcIso.slice(0, 10);
+              const periodRes = await tx.query<{ id: string; start_date: string; end_date: string }>(
+                `SELECT id, start_date::text, end_date::text
+                 FROM public.fiscal_periods
+                 WHERE accounting_entity_id = $1 AND status = 'open'
+                 ORDER BY
+                   CASE WHEN start_date <= $2::date AND end_date >= $2::date THEN 0
+                        WHEN id = $3::uuid THEN 1
+                        ELSE 2 END ASC,
+                   start_date DESC
+                 LIMIT 1`,
+                [aeId, todayDate, asset["capitalization_fiscal_period_id"] ?? null]
+              );
+              const openPeriod = periodRes.rows[0];
+              if (!openPeriod) {
+                throw new MizanApiError("PERIOD_CLOSED", "No open fiscal period is available for impairment posting.");
+              }
+              const pStart = normalizeDate(openPeriod.start_date);
+              const pEnd = normalizeDate(openPeriod.end_date);
+              const entryDate = todayDate >= pStart && todayDate <= pEnd ? todayDate : pEnd;
+
+              const accumAccId = (asset["accum_depr_account_id"] ? String(asset["accum_depr_account_id"]) : null) ??
+                (await getPostingMapAccountId(tx, aeId, "accumulated_depreciation"));
+              const deprExpAccId = (asset["depr_expense_account_id"] ? String(asset["depr_expense_account_id"]) : null) ??
+                (await getPostingMapAccountId(tx, aeId, "depreciation_expense"));
+
+              await postBalancedJournalEntry({
+                tx,
+                ctx,
+                fiscalPeriodId: openPeriod.id,
+                entryDate,
+                description: `Impairment Adjustment ${String(asset["asset_code"])}`,
+                idempotencyKey: `fa-imp-je:${idempotencyKey}`,
+                requestHash,
+                nowUtcIso,
+                lines: [
+                  {
+                    accountId: deprExpAccId,
+                    currencyCode: baseCurr.code,
+                    amountMinor: impairmentBaseDelta,
+                    exchangeRate: "1.000000",
+                    baseAmountMinor: impairmentBaseDelta,
+                    memo: `Asset Impairment (${String(asset["asset_code"])})`,
+                  },
+                  {
+                    accountId: accumAccId,
+                    currencyCode: baseCurr.code,
+                    amountMinor: -impairmentBaseDelta,
+                    exchangeRate: "1.000000",
+                    baseAmountMinor: -impairmentBaseDelta,
+                    memo: `Accumulated Impairment (${String(asset["asset_code"])})`,
+                  },
+                ],
+              });
+            }
+          }
+
           await tx.query(
-            `UPDATE public.fixed_assets SET status = $3, impairment_minor = $4, version = version + 1
+            `UPDATE public.fixed_assets
+             SET status = $3, impairment_minor = $4, impairment_base_minor = $5, version = version + 1
              WHERE accounting_entity_id = $1 AND id = $2`,
-            [aeId, assetId, payload.status, impairment.toString()]
+            [aeId, assetId, payload.status, impairment.toString(), impairmentBase.toString()]
           );
           const data = {
             id: assetId,
             asset_code: String(asset["asset_code"]),
             status: payload.status,
             impairment_minor: impairment.toString(),
+            impairment_base_minor: impairmentBase.toString(),
             version: String(Number(asset["version"]) + 1),
           };
           const body = wrapResponse({ commandId, resourceId: assetId, operationState: "CLOUD_POSTED", data, meta });
@@ -1658,13 +1807,29 @@ export function createPgBatch3AssetsFxPeriodRepo(
             } else {
               proceedsLedgerAccId =
                 payload.proceeds_ledger_account_id ?? (await getPostingMapAccountId(tx, aeId, "ar_control"));
+              await verifyPostableAccount(tx, aeId, proceedsLedgerAccId, payload.currency_code);
             }
           }
 
           const costBase = BigInt(String(asset["acquisition_cost_base_minor"]));
           const accumBase = BigInt(String(asset["accumulated_depreciation_base_minor"]));
-          const nbvBase = costBase - accumBase;
+          const impairmentMinor = BigInt(String(asset["impairment_minor"] ?? "0"));
+          let impairmentBase = BigInt(String(asset["impairment_base_minor"] ?? "0"));
+          if (impairmentMinor > 0n && impairmentBase === 0n) {
+            const assetCurr = String(asset["currency_code"]);
+            const assetScale = await getCurrencyScale(tx, aeId, assetCurr);
+            impairmentBase = computeBaseAmount(
+              impairmentMinor,
+              String(asset["exchange_rate"]),
+              assetCurr,
+              assetScale,
+              baseCurr.code,
+              baseCurr.minorUnitScale
+            );
+          }
+          const nbvBase = costBase - accumBase - impairmentBase;
           const gainLossBase = proceedsBase - nbvBase;
+          const totalContraBase = accumBase + impairmentBase;
 
           const lines: Array<{
             accountId: string;
@@ -1684,26 +1849,57 @@ export function createPgBatch3AssetsFxPeriodRepo(
             },
           ];
 
-          if (accumBase > 0n) {
+          if (totalContraBase > 0n) {
             lines.push({
               accountId: accumAccId,
               currencyCode: baseCurr.code,
-              amountMinor: accumBase,
+              amountMinor: totalContraBase,
               exchangeRate: "1.000000",
-              baseAmountMinor: accumBase,
-              memo: `Clear Accumulated Depreciation (${String(asset["asset_code"])})`,
+              baseAmountMinor: totalContraBase,
+              memo: `Clear Accumulated Depreciation & Impairment (${String(asset["asset_code"])})`,
             });
           }
 
           if (proceedsBase > 0n && proceedsLedgerAccId) {
-            lines.push({
-              accountId: proceedsLedgerAccId,
-              currencyCode: baseCurr.code,
-              amountMinor: proceedsBase,
-              exchangeRate: "1.000000",
-              baseAmountMinor: proceedsBase,
-              memo: `Disposal Proceeds (${payload.disposal_type})`,
-            });
+            if (payload.currency_code !== baseCurr.code) {
+              const fxClearingAccId = await getPostingMapAccountId(tx, aeId, "fx_clearing");
+              const normRate = normalizeExchangeRate(payload.exchange_rate);
+              lines.push(
+                {
+                  accountId: proceedsLedgerAccId,
+                  currencyCode: payload.currency_code,
+                  amountMinor: proceedsMinor,
+                  exchangeRate: normRate,
+                  baseAmountMinor: proceedsBase,
+                  memo: `Disposal Proceeds (${payload.disposal_type})`,
+                },
+                {
+                  accountId: fxClearingAccId,
+                  currencyCode: payload.currency_code,
+                  amountMinor: -proceedsMinor,
+                  exchangeRate: normRate,
+                  baseAmountMinor: -proceedsBase,
+                  memo: `FX Clearing Out (${payload.currency_code})`,
+                },
+                {
+                  accountId: fxClearingAccId,
+                  currencyCode: baseCurr.code,
+                  amountMinor: proceedsBase,
+                  exchangeRate: "1.000000",
+                  baseAmountMinor: proceedsBase,
+                  memo: `FX Clearing Base Settlement (${baseCurr.code})`,
+                }
+              );
+            } else {
+              lines.push({
+                accountId: proceedsLedgerAccId,
+                currencyCode: baseCurr.code,
+                amountMinor: proceedsBase,
+                exchangeRate: "1.000000",
+                baseAmountMinor: proceedsBase,
+                memo: `Disposal Proceeds (${payload.disposal_type})`,
+              });
+            }
           }
 
           if (gainLossBase !== 0n) {
@@ -2158,6 +2354,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
                JOIN public.fixed_assets fa
                  ON fa.accounting_entity_id = drl.accounting_entity_id AND fa.id = drl.fixed_asset_id
                WHERE drl.accounting_entity_id = $1 AND drl.depreciation_run_id = $2
+               ORDER BY fa.id ASC
                FOR UPDATE OF fa`,
               [aeId, runId]
             );
@@ -2289,6 +2486,18 @@ export function createPgBatch3AssetsFxPeriodRepo(
             throw new MizanApiError("CONFLICT", "Only posted depreciation runs can be reversed.");
           }
 
+          const revPeriodRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.fiscal_periods
+             WHERE accounting_entity_id = $1 AND status = 'open'
+               AND start_date <= $2::date AND end_date >= $2::date
+             ORDER BY start_date DESC LIMIT 1`,
+            [aeId, payload.reversal_date]
+          );
+          const revPeriodId = revPeriodRes.rows[0]?.id;
+          if (!revPeriodId) {
+            throw new MizanApiError("PERIOD_CLOSED", "No open fiscal period covers the reversal_date.");
+          }
+
           const origLines = await tx.query<{
             fixed_asset_id: string;
             depreciation_amount_minor: string;
@@ -2299,9 +2508,42 @@ export function createPgBatch3AssetsFxPeriodRepo(
             `SELECT fixed_asset_id, depreciation_amount_minor::text, depreciation_base_minor::text,
                     accum_before_minor::text, accum_after_minor::text
              FROM public.depreciation_run_lines
-             WHERE accounting_entity_id = $1 AND depreciation_run_id = $2`,
+             WHERE accounting_entity_id = $1 AND depreciation_run_id = $2
+             ORDER BY fixed_asset_id ASC`,
             [aeId, runId]
           );
+
+          const assetIds = origLines.rows.map((l) => l.fixed_asset_id);
+          const lockedAssetsById = new Map<string, {
+            status: string;
+            acquisition_cost_minor: string;
+            accumulated_depreciation_minor: string;
+            impairment_minor: string;
+          }>();
+          if (assetIds.length > 0) {
+            const faRes = await tx.query<{
+              id: string;
+              status: string;
+              acquisition_cost_minor: string;
+              accumulated_depreciation_minor: string;
+              impairment_minor: string;
+            }>(
+              `SELECT id, status, acquisition_cost_minor::text, accumulated_depreciation_minor::text, impairment_minor::text
+               FROM public.fixed_assets
+               WHERE accounting_entity_id = $1 AND id = ANY($2::uuid[])
+               ORDER BY id ASC
+               FOR UPDATE`,
+              [aeId, assetIds]
+            );
+            for (const fa of faRes.rows) {
+              if (fa.status === "disposed") {
+                throw new MizanApiError("CONFLICT", "Cannot reverse depreciation for a disposed fixed asset.", {
+                  conflict_reason: "ASSET_DISPOSED",
+                });
+              }
+              lockedAssetsById.set(fa.id, fa);
+            }
+          }
 
           const origPostings = await tx.query<{
             account_id: string;
@@ -2323,7 +2565,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
           const je = await postBalancedJournalEntry({
             tx,
             ctx,
-            fiscalPeriodId: String(orig["fiscal_period_id"]),
+            fiscalPeriodId: revPeriodId,
             entryDate: payload.reversal_date,
             description: `Reversal of Depreciation ${String(orig["document_number"] ?? runId)} (${revDocNum}): ${payload.reason}`,
             idempotencyKey: `dep-rev-je:${idempotencyKey}`,
@@ -2357,7 +2599,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
               revId,
               aeId,
               revDocNum,
-              orig["fiscal_period_id"],
+              revPeriodId,
               payload.reversal_date,
               orig["total_depreciation_minor"],
               je.journalEntryId,
@@ -2376,13 +2618,38 @@ export function createPgBatch3AssetsFxPeriodRepo(
           for (const l of origLines.rows) {
             const amt = BigInt(l.depreciation_amount_minor);
             const amtBase = BigInt(l.depreciation_base_minor);
+            const fa = lockedAssetsById.get(l.fixed_asset_id);
+            const newAccum = fa ? BigInt(fa.accumulated_depreciation_minor) - amt : BigInt(l.accum_before_minor);
+            const nbvAfter = fa
+              ? BigInt(fa.acquisition_cost_minor) - BigInt(fa.impairment_minor) - newAccum
+              : 0n;
+
+            const lastPeriodRes = await tx.query<{ fiscal_period_id: string }>(
+              `SELECT drl.fiscal_period_id
+               FROM public.depreciation_run_lines drl
+               JOIN public.depreciation_runs dr
+                 ON dr.accounting_entity_id = drl.accounting_entity_id AND dr.id = drl.depreciation_run_id
+               JOIN public.fiscal_periods fp
+                 ON fp.accounting_entity_id = drl.accounting_entity_id AND fp.id = drl.fiscal_period_id
+               WHERE drl.accounting_entity_id = $1
+                 AND drl.fixed_asset_id = $2
+                 AND drl.is_reversal = false
+                 AND drl.is_active = true
+                 AND dr.status = 'posted'
+               ORDER BY fp.end_date DESC, dr.run_date DESC
+               LIMIT 1`,
+              [aeId, l.fixed_asset_id]
+            );
+            const lastPeriodId = lastPeriodRes.rows[0]?.fiscal_period_id ?? null;
+
             await tx.query(
               `UPDATE public.fixed_assets
                SET accumulated_depreciation_minor = accumulated_depreciation_minor - $3,
                    accumulated_depreciation_base_minor = accumulated_depreciation_base_minor - $4,
+                   last_depreciated_period_id = $5,
                    version = version + 1
                WHERE accounting_entity_id = $1 AND id = $2`,
-              [aeId, l.fixed_asset_id, amt.toString(), amtBase.toString()]
+              [aeId, l.fixed_asset_id, amt.toString(), amtBase.toString(), lastPeriodId]
             );
 
             await tx.query(
@@ -2390,17 +2657,18 @@ export function createPgBatch3AssetsFxPeriodRepo(
                  id, accounting_entity_id, depreciation_run_id, fixed_asset_id, fiscal_period_id,
                  depreciation_amount_minor, depreciation_base_minor, accum_before_minor, accum_after_minor, nbv_after_minor,
                  is_reversal, is_active
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, true, false)`,
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, false)`,
               [
                 randomUUID(),
                 aeId,
                 revId,
                 l.fixed_asset_id,
-                orig["fiscal_period_id"],
+                revPeriodId,
                 (-amt).toString(),
                 (-amtBase).toString(),
                 l.accum_after_minor,
                 l.accum_before_minor,
+                (nbvAfter >= 0n ? nbvAfter : 0n).toString(),
               ]
             );
           }

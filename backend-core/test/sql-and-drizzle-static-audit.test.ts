@@ -19,7 +19,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 42);
+    assert.equal(sqlFiles.length, 43);
     assert.ok(sqlFiles.includes("0036_e4_m39_rental_maintenance_records.sql"));
     assert.ok(sqlFiles.includes("0037_e4_m41_nullable_actual_cost.sql"));
     assert.ok(sqlFiles.includes("0038_e4_m43_production_orders_hardening.sql"));

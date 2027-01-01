@@ -308,7 +308,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
     const db = await createIsolatedDb("booking-lifecycle");
     try {
       const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(applied.length, 42);
+      assert.equal(applied.length, 43);
       const world = await seedM39World(db.adminExec);
       const app = createMizanBackendApp({
         tokenVerifier: world.verifier,
