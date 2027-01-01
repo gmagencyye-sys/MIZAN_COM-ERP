@@ -348,7 +348,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
   app.post("/api/v1/entities/:aeId/quotas/reserve", async (c) => {
     const meta = buildMeta(c);
     const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
-    requireIdempotencyKeyHeader(c);
+    const headerIdemKey = requireIdempotencyKeyHeader(c);
 
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
@@ -363,6 +363,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
     });
     verifyAeRequestHash(c, aeId, rawBody);
     const payload = parseStrictBody(rawBody, ReserveQuotaPayloadSchema, "quota reservation");
+    void headerIdemKey;
 
     const port = requireUniversalFoundationPort(persistence);
     try {
@@ -376,7 +377,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
   app.post("/api/v1/entities/:aeId/quotas/consume", async (c) => {
     const meta = buildMeta(c);
     const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
-    requireIdempotencyKeyHeader(c);
+    const headerIdemKey = requireIdempotencyKeyHeader(c);
 
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
@@ -391,6 +392,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
     });
     verifyAeRequestHash(c, aeId, rawBody);
     const payload = parseStrictBody(rawBody, ConsumeQuotaPayloadSchema, "quota consume");
+    void headerIdemKey;
 
     const port = requireUniversalFoundationPort(persistence);
     try {

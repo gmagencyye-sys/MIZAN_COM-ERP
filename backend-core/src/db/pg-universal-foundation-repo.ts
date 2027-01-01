@@ -685,6 +685,10 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       `SELECT resource_type, GREATEST(0, COALESCE(SUM(delta_amount), 0))::text AS total_used
        FROM public.quota_usage_ledger
        WHERE accounting_entity_id = $1
+         AND (
+           resource_type NOT IN ('JOURNAL_ENTRY', 'API_CALL')
+           OR recorded_at_utc >= date_trunc('month', now() AT TIME ZONE 'UTC')
+         )
        GROUP BY resource_type`,
       [accountingEntityId]
     );
