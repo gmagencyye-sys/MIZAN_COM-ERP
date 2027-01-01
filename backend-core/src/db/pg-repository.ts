@@ -171,6 +171,7 @@ export async function withPrincipalAppTransaction<T>(
 }
 
 import { mapSitePgError } from "./pg-site-error.js";
+import type { RecoveryResourceKind } from "../http/idempotency-recovery.js";
 
 function mapPgErrorToMizanApiError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
@@ -843,6 +844,30 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       return withTenantAppTransaction(runner, accountingEntityId, (tx) =>
         lookupIdempotencyInTx(tx, accountingEntityId, idempotencyKey)
       );
+    },
+
+    async getRecoveryResourceKind(accountingEntityId, resourceId) {
+      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const tables = [
+          ["payroll_run", "payroll_runs"],
+          ["rental", "rental_assets"],
+          ["rental", "rental_contracts"],
+          ["rental", "rental_installments"],
+          ["rental", "rental_installment_collections"],
+          ["rental", "rental_deposit_transactions"],
+          ["rental", "rental_maintenance_records"],
+          ["project", "projects"],
+          ["time_entry", "time_entries"],
+          ["work_order", "work_orders"],
+          ["bom", "bom_headers"],
+          ["production_order", "production_orders"],
+        ] as const;
+        const sql = tables
+          .map(([kind, table]) => `SELECT '${kind}' AS kind FROM public.${table} WHERE accounting_entity_id = $1 AND id = $2`)
+          .join(" UNION ALL ");
+        const res = await tx.query<{ kind: RecoveryResourceKind }>(`${sql} LIMIT 1`, [accountingEntityId, resourceId]);
+        return res.rows[0]?.kind ?? null;
+      });
     },
 
     async appendExchangeRate({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {

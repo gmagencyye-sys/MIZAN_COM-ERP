@@ -109,6 +109,8 @@ export {
  *  - PgPersistencePort for live PostgreSQL 16/17/18 (`SET LOCAL ROLE mizan_app` + `FORCE RLS`)
  */
 
+import { assertRecoveryReadable, redactRecoveryData, type PermissionPredicate } from "./idempotency-recovery.js";
+
 export interface InternalErrorDiagnosticLog {
   readonly event: "mizan.http.error";
   readonly timestamp_utc: string;
@@ -137,6 +139,8 @@ export interface MizanBackendDeps {
   readonly strictProductionMode?: boolean;
   readonly rateLimitConfig?: RateLimiterConfig;
   readonly onInternalErrorDiagnostic?: (entry: InternalErrorDiagnosticLog) => void;
+  /** Read gate used by idempotency recovery; defaults to hasPermission. Injected by tests only. */
+  readonly recoveryPermissionPredicate?: PermissionPredicate;
 }
 
 const REQUEST_META_CACHE = new WeakMap<Context, ResponseMeta>();
@@ -374,12 +378,22 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       }
     }
 
+    const kind = record.resourceId
+      ? await persistence.getRecoveryResourceKind?.(aeId, record.resourceId)
+      : null;
+    if (kind) {
+      assertRecoveryReadable(kind, ctx.actor.role_code, deps.recoveryPermissionPredicate ?? hasPermission);
+    }
+
     const rawData = record.responseBody["data"];
     const safeRecordBody =
       rawData && typeof rawData === "object" && !Array.isArray(rawData)
         ? {
             ...record.responseBody,
-            data: projectSensitiveFields(ctx.actor.role_code, rawData as Record<string, unknown>),
+            data: redactRecoveryData(
+              projectSensitiveFields(ctx.actor.role_code, rawData as Record<string, unknown>),
+              ctx.actor.role_code
+            ),
           }
         : record.responseBody;
 

@@ -88,7 +88,7 @@ function mapOrder(row: DbRow, includeCostMargin: boolean): ProductionOrderRecord
   };
 }
 
-function redactStoredOrder(value: unknown, includeCostMargin: boolean): ProductionOrderRecord {
+export function redactStoredOrder(value: unknown, includeCostMargin: boolean): ProductionOrderRecord {
   const row = value as Record<string, unknown>;
   return {
     ...(row as unknown as ProductionOrderRecord),

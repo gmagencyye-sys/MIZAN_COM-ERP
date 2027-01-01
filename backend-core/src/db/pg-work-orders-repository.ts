@@ -122,7 +122,7 @@ function mapWorkOrderRow(row: WorkOrderRow, includeCostMargin: boolean): WorkOrd
   };
 }
 
-function redactWorkOrderRecord(record: WorkOrderRecord, includeCostMargin: boolean): WorkOrderRecord {
+export function redactWorkOrderRecord(record: WorkOrderRecord, includeCostMargin: boolean): WorkOrderRecord {
   if (includeCostMargin) return record;
   return {
     ...record,
