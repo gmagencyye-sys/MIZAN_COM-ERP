@@ -329,7 +329,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length,  42, "Expected all 42 forward-only migrations");
+      assert.equal(migs.length,  43, "Expected all 42 forward-only migrations");
       assert.ok(migs[14]?.filename.startsWith("0015_") && migs[14]?.newlyApplied === true);
       assert.ok(migs[15]?.filename.startsWith("0016_") && migs[15]?.newlyApplied === true);
       assert.ok(migs[16]?.filename.startsWith("0017_") && migs[16]?.newlyApplied === true);
@@ -338,7 +338,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
       assert.ok(migs[19]?.filename.startsWith("0020_") && migs[19]?.newlyApplied === true);
 
       const secondRun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(secondRun.length, 42);
+      assert.equal(secondRun.length, 43);
       assert.equal(secondRun.filter((m) => m.newlyApplied).length, 0);
 
       const w = await seedBatch3World(db.adminExec);
@@ -1147,6 +1147,372 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
         c1.release();
         c2.release();
       }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("PR-B (M32-M34): enforces FX disposal via fx_clearing, impairment NBV/reconciliation, depreciation reversal & 409 close debt, and expense reversal guards", async () => {
+    const db = await createIsolatedDb("pr_b_m32_m34");
+    try {
+      const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(migs.length, 43);
+      const w = await seedBatch3World(db.adminExec);
+      const app = createMizanBackendApp({
+        tokenVerifier: w.verifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        clock: { nowUtcIso: () => "2026-04-15T12:00:00.000Z" },
+      });
+
+      // Create EUR Bank Account for FX disposal proceeds
+      const eurBankRes = await cmdReq(app, w.aeA, "POST", "/bank-accounts", w.tokens.admin, {
+        code: "BANK-EUR-PRB",
+        name: "Euro Bank PR-B",
+        bank_name: "Euro Bank",
+        currency_code: "EUR",
+        ledger_account_id: w.accounts.bankEur,
+      });
+      assert.equal(eurBankRes.status, 201);
+      const eurBankId = (eurBankRes.json["data"] as Record<string, unknown>)["id"] as string;
+
+      const usdBankRes = await cmdReq(app, w.aeA, "POST", "/bank-accounts", w.tokens.admin, {
+        code: "BANK-USD-PRB",
+        name: "USD Bank PR-B",
+        bank_name: "USD Bank",
+        currency_code: "USD",
+        ledger_account_id: w.accounts.bankBase,
+      });
+      assert.equal(usdBankRes.status, 201);
+      const usdBankId = (usdBankRes.json["data"] as Record<string, unknown>)["id"] as string;
+
+      // -----------------------------------------------------------------------
+      // M32: Impairment in NBV, disposal result, and FIXED_ASSETS reconciliation + FX Disposal via fx_clearing
+      // -----------------------------------------------------------------------
+      const faImpCreate = await cmdReq(app, w.aeA, "POST", "/fixed-assets", w.tokens.accountant, {
+        asset_code: "FA-PRB-IMP",
+        name: "Impaired FX Machine",
+        acquisition_date: "2026-04-01",
+        in_service_date: "2026-04-01",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        acquisition_cost_minor: "100000",
+        salvage_value_minor: "10000",
+        useful_life_months: 10,
+        depreciation_method: "straight_line",
+        source_type: "opening",
+        asset_account_id: w.accounts.faCost,
+        accum_depr_account_id: w.accounts.faAccum,
+        depr_expense_account_id: w.accounts.faDeprExp,
+        disposal_gain_loss_account_id: w.accounts.faDispGl,
+      });
+      assert.equal(faImpCreate.status, 201);
+      const faImpId = (faImpCreate.json["data"] as Record<string, unknown>)["id"] as string;
+
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faImpId}/capitalize`, w.tokens.admin, {
+        fiscal_period_id: w.period1Id,
+        capitalization_date: "2026-04-01",
+        in_service_date: "2026-04-01",
+        payment_source: "opening",
+        offset_account_id: w.accounts.retainedEarnings,
+      })).status, 200);
+
+      // Impair by 20000 -> NBV becomes 80000; reconciliation must stay 0!
+      const impRes = await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faImpId}/status`, w.tokens.admin, {
+        status: "impaired",
+        impairment_minor: "20000",
+        reason: "Market obsolescence",
+      });
+      assert.equal(impRes.status, 200);
+
+      const getImpAsset = await getReq(app, w.aeA, `/fixed-assets/${faImpId}`, w.tokens.viewer);
+      assert.equal(getImpAsset.status, 200);
+      assert.equal((getImpAsset.json["data"] as Record<string, unknown>)["nbv_minor"], "80000");
+
+      const reconAfterImp = await getReq(app, w.aeA, `/reports/fixed-assets-reconciliation`, w.tokens.viewer);
+      assert.equal(reconAfterImp.status, 200);
+      assert.equal((reconAfterImp.json["data"] as Record<string, unknown>)["variance_minor"], "0");
+      assert.equal((reconAfterImp.json["data"] as Record<string, unknown>)["subledger_minor"], "80000");
+
+      // Currency mismatch on treasury account in disposal MUST fail 422
+      const badCurrDisp = await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faImpId}/dispose`, w.tokens.accountant, {
+        fiscal_period_id: w.period1Id,
+        disposal_date: "2026-04-15",
+        disposal_type: "sale",
+        currency_code: "EUR",
+        exchange_rate: "1.100000",
+        proceeds_minor: "50000",
+        proceeds_account_type: "bank",
+        bank_account_id: usdBankId,
+      });
+      assert.equal(badCurrDisp.status, 422);
+
+      // Valid FX disposal: 50000 EUR @ 1.100000 = 55000 USD proceeds; NBV = 80000 USD -> loss = -25000 USD
+      const fxDisp = await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faImpId}/dispose`, w.tokens.accountant, {
+        fiscal_period_id: w.period1Id,
+        disposal_date: "2026-04-15",
+        disposal_type: "sale",
+        currency_code: "EUR",
+        exchange_rate: "1.100000",
+        proceeds_minor: "50000",
+        proceeds_account_type: "bank",
+        bank_account_id: eurBankId,
+      });
+      assert.equal(fxDisp.status, 201, `fxDisp failed: ${JSON.stringify(fxDisp.json)}`);
+      const fxDispData = fxDisp.json["data"] as Record<string, unknown>;
+      assert.equal(fxDispData["nbv_base_minor"], "80000");
+      assert.equal(fxDispData["proceeds_base_minor"], "55000");
+      assert.equal(fxDispData["gain_loss_base_minor"], "-25000");
+
+      const fxJeId = String(fxDispData["journal_entry_id"]);
+      const fxPostings = await db.adminExec.query<{
+        account_id: string;
+        currency_code: string;
+        amount_minor: string;
+        exchange_rate: string;
+        base_amount_minor: string;
+      }>(
+        `SELECT account_id, currency_code, amount_minor::text, exchange_rate::text, base_amount_minor::text
+         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2 ORDER BY line_no ASC`,
+        [w.aeA, fxJeId]
+      );
+      const eurBankLine = fxPostings.rows.find((p) => p.account_id === w.accounts.bankEur);
+      assert.ok(eurBankLine, "Proceeds must post to EUR bank account");
+      assert.equal(eurBankLine.currency_code, "EUR");
+      assert.equal(eurBankLine.amount_minor, "50000");
+      assert.equal(eurBankLine.exchange_rate, "1.100000");
+      assert.equal(eurBankLine.base_amount_minor, "55000");
+      const fxClearingLines = fxPostings.rows.filter((p) => p.account_id === w.accounts.fxClearing);
+      assert.equal(fxClearingLines.length, 2, "FX disposal proceeds must route through fx_clearing");
+
+      const reconAfterFxDisp = await getReq(app, w.aeA, `/reports/fixed-assets-reconciliation`, w.tokens.viewer);
+      assert.equal(reconAfterFxDisp.status, 200);
+      assert.equal((reconAfterFxDisp.json["data"] as Record<string, unknown>)["variance_minor"], "0");
+
+      // -----------------------------------------------------------------------
+      // M33: Depreciation Reversal (open period, nbv_after_minor, last_depreciated_period_id, disposed block, 409 close debt)
+      // -----------------------------------------------------------------------
+      const faDepCreate = await cmdReq(app, w.aeA, "POST", "/fixed-assets", w.tokens.accountant, {
+        asset_code: "FA-PRB-DEP",
+        name: "Depreciable Server PR-B",
+        acquisition_date: "2026-04-01",
+        in_service_date: "2026-04-01",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        acquisition_cost_minor: "120000",
+        salvage_value_minor: "0",
+        useful_life_months: 12,
+        depreciation_method: "straight_line",
+        source_type: "opening",
+        asset_account_id: w.accounts.faCost,
+        accum_depr_account_id: w.accounts.faAccum,
+        depr_expense_account_id: w.accounts.faDeprExp,
+        disposal_gain_loss_account_id: w.accounts.faDispGl,
+      });
+      assert.equal(faDepCreate.status, 201);
+      const faDepId = (faDepCreate.json["data"] as Record<string, unknown>)["id"] as string;
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faDepId}/capitalize`, w.tokens.admin, {
+        fiscal_period_id: w.period1Id,
+        capitalization_date: "2026-04-01",
+        in_service_date: "2026-04-01",
+        payment_source: "opening",
+        offset_account_id: w.accounts.retainedEarnings,
+      })).status, 200);
+
+      // Post April depreciation (10000)
+      const depApr = await cmdReq(app, w.aeA, "POST", "/depreciation-runs", w.tokens.accountant, {
+        fiscal_period_id: w.period1Id,
+        run_date: "2026-04-30",
+      });
+      assert.equal(depApr.status, 201);
+      const depAprId = (depApr.json["data"] as Record<string, unknown>)["id"] as string;
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depAprId}/transition`, w.tokens.admin, { action: "review" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depAprId}/transition`, w.tokens.admin, { action: "approve" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depAprId}/transition`, w.tokens.accountant, { action: "post", confirm_post: true })).status, 200);
+
+      // M33 close remains 409 CONFLICT (open debt outside PR-B)
+      const depCloseRes = await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depAprId}/transition`, w.tokens.admin, { action: "close" });
+      assert.equal(depCloseRes.status, 409);
+
+      // Post May depreciation (10000) -> accum=20000, nbv=100000
+      const depMay = await cmdReq(app, w.aeA, "POST", "/depreciation-runs", w.tokens.accountant, {
+        fiscal_period_id: w.period2Id,
+        run_date: "2026-05-31",
+      });
+      assert.equal(depMay.status, 201);
+      const depMayId = (depMay.json["data"] as Record<string, unknown>)["id"] as string;
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depMayId}/transition`, w.tokens.admin, { action: "review" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depMayId}/transition`, w.tokens.admin, { action: "approve" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depMayId}/transition`, w.tokens.accountant, { action: "post", confirm_post: true })).status, 200);
+
+      // Reverse May depreciation in an uncovered date -> PERIOD_CLOSED (409)
+      const revClosedDate = await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depMayId}/reverse`, w.tokens.admin, {
+        reversal_date: "2026-06-15",
+        reason: "Uncovered period check",
+      });
+      assert.equal(revClosedDate.status, 409);
+
+      // Reverse May depreciation in period2 (2026-05-31) -> nbv_after_minor = 110000, last_depreciated_period_id = period1Id
+      const revMay = await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depMayId}/reverse`, w.tokens.admin, {
+        reversal_date: "2026-05-31",
+        reason: "Correct May depreciation",
+      });
+      assert.equal(revMay.status, 201, `revMay failed: ${JSON.stringify(revMay.json)}`);
+      const revMayId = (revMay.json["data"] as Record<string, unknown>)["id"] as string;
+
+      const revLineCheck = await db.adminExec.query<{ nbv_after_minor: string; fiscal_period_id: string }>(
+        `SELECT nbv_after_minor::text, fiscal_period_id FROM public.depreciation_run_lines
+         WHERE accounting_entity_id = $1 AND depreciation_run_id = $2 AND fixed_asset_id = $3`,
+        [w.aeA, revMayId, faDepId]
+      );
+      assert.equal(revLineCheck.rows[0]?.nbv_after_minor, "110000");
+      assert.equal(revLineCheck.rows[0]?.fiscal_period_id, w.period2Id);
+
+      const faAfterRev = await db.adminExec.query<{ last_depreciated_period_id: string | null; accumulated_depreciation_minor: string }>(
+        `SELECT last_depreciated_period_id, accumulated_depreciation_minor::text FROM public.fixed_assets
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, faDepId]
+      );
+      assert.equal(faAfterRev.rows[0]?.last_depreciated_period_id, w.period1Id);
+      assert.equal(faAfterRev.rows[0]?.accumulated_depreciation_minor, "10000");
+
+      // Dispose faDepId then attempt to reverse April depreciation -> MUST fail 409 CONFLICT
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/fixed-assets/${faDepId}/dispose`, w.tokens.accountant, {
+        fiscal_period_id: w.period2Id,
+        disposal_date: "2026-05-31",
+        disposal_type: "scrap",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        proceeds_minor: "0",
+      })).status, 201);
+      const revDisposed = await cmdReq(app, w.aeA, "POST", `/depreciation-runs/${depAprId}/reverse`, w.tokens.admin, {
+        reversal_date: "2026-05-31",
+        reason: "Should fail because asset is disposed",
+      });
+      assert.equal(revDisposed.status, 409);
+
+      // -----------------------------------------------------------------------
+      // M34: Expense Claim Reversal Guards & Line Copying
+      // -----------------------------------------------------------------------
+      const expReimbClaim = await cmdReq(app, w.aeA, "POST", "/expenses", w.tokens.operator, {
+        expense_date: "2026-04-10",
+        fiscal_period_id: w.period1Id,
+        payee_name: "Reimbursed Staff",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        payment_source_type: "payable",
+        description: "Travel flight",
+        lines: [{ expense_account_id: w.accounts.expAcc, description: "Flight", amount_minor: "15000", tax_minor: "0" }],
+      });
+      assert.equal(expReimbClaim.status, 201);
+      const expReimbId = (expReimbClaim.json["data"] as Record<string, unknown>)["id"] as string;
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expReimbId}/transition`, w.tokens.admin, { action: "submit" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expReimbId}/transition`, w.tokens.accountant, { action: "approve" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expReimbId}/transition`, w.tokens.accountant, { action: "post", confirm_post: true })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expReimbId}/reimburse`, w.tokens.accountant, {
+        fiscal_period_id: w.period1Id,
+        reimbursement_date: "2026-04-12",
+        payment_source_type: "bank",
+        bank_account_id: usdBankId,
+        exchange_rate: "1.000000",
+      })).status, 201);
+
+      const expCountBefore = await db.adminExec.query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM public.expenses WHERE accounting_entity_id = $1`, [w.aeA]);
+      const jeCountBefore = await db.adminExec.query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id = $1`, [w.aeA]);
+      const blockedReimbRev = await cmdReq(app, w.aeA, "POST", `/expenses/${expReimbId}/reverse`, w.tokens.admin, {
+        reversal_date: "2026-04-20",
+        reason: "Cannot reverse reimbursed",
+      });
+      assert.equal(blockedReimbRev.status, 409);
+      const expCountAfter = await db.adminExec.query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM public.expenses WHERE accounting_entity_id = $1`, [w.aeA]);
+      const jeCountAfter = await db.adminExec.query<{ cnt: string }>(`SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id = $1`, [w.aeA]);
+      assert.equal(expCountAfter.rows[0]?.cnt, expCountBefore.rows[0]?.cnt);
+      assert.equal(jeCountAfter.rows[0]?.cnt, jeCountBefore.rows[0]?.cnt);
+
+      // Unreimbursed posted expense claim reversal in period2 (2026-05-10) copies lines + proves audit & idempotency
+      const expUnreimb = await cmdReq(app, w.aeA, "POST", "/expenses", w.tokens.operator, {
+        expense_date: "2026-04-11",
+        fiscal_period_id: w.period1Id,
+        payee_name: "Unreimbursed Staff",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        payment_source_type: "payable",
+        description: "Hotel & meals",
+        lines: [
+          { expense_account_id: w.accounts.expAcc, description: "Hotel", amount_minor: "10000", tax_rate_id: w.recTaxRateId, tax_minor: "1500" },
+          { expense_account_id: w.accounts.expAcc, description: "Meals", amount_minor: "5000", tax_rate_id: w.nonRecTaxRateId, tax_minor: "750" },
+        ],
+      });
+      assert.equal(expUnreimb.status, 201);
+      const expUnreimbId = (expUnreimb.json["data"] as Record<string, unknown>)["id"] as string;
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expUnreimbId}/transition`, w.tokens.admin, { action: "submit" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expUnreimbId}/transition`, w.tokens.accountant, { action: "approve" })).status, 200);
+      assert.equal((await cmdReq(app, w.aeA, "POST", `/expenses/${expUnreimbId}/transition`, w.tokens.accountant, { action: "post", confirm_post: true })).status, 200);
+
+      const revExpPath = `/api/v1/entities/${w.aeA}/expenses/${expUnreimbId}/reverse`;
+      const revExpPayload = { reversal_date: "2026-05-10", reason: "Reversing unreimbursed claim" };
+      const revExpHash = computeCanonicalRequestHash({ method: "POST", path: revExpPath, accountingEntityId: w.aeA, payload: revExpPayload }).requestHash;
+      const revExpIdem = `idem-exp-rev-${randomUUID()}`;
+      const revExpRes = await app.request(revExpPath, {
+        method: "POST",
+        headers: {
+          Authorization: w.tokens.admin,
+          "Content-Type": "application/json",
+          "Idempotency-Key": revExpIdem,
+          "X-Request-Hash": revExpHash,
+        },
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: revExpPayload }),
+      });
+      assert.equal(revExpRes.status, 201);
+      const revExpJson = (await revExpRes.json()) as Record<string, unknown>;
+      const revExpId = (revExpJson["data"] as Record<string, unknown>)["id"] as string;
+
+      // Idempotency replay -> 200 + replayed: true
+      const revExpReplay = await app.request(revExpPath, {
+        method: "POST",
+        headers: {
+          Authorization: w.tokens.admin,
+          "Content-Type": "application/json",
+          "Idempotency-Key": revExpIdem,
+          "X-Request-Hash": revExpHash,
+        },
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, payload: revExpPayload }),
+      });
+      assert.equal(revExpReplay.status, 200);
+      const revExpReplayJson = (await revExpReplay.json()) as Record<string, unknown>;
+      assert.equal((revExpReplayJson["data"] as Record<string, unknown>)["replayed"], true);
+
+      // Verify copied lines & open period
+      const copiedLines = await db.adminExec.query<{
+        line_no: number;
+        expense_account_id: string;
+        amount_minor: string;
+        tax_minor: string;
+        recoverable_tax_minor: string;
+        non_recoverable_tax_minor: string;
+      }>(
+        `SELECT line_no, expense_account_id, amount_minor::text, tax_minor::text, recoverable_tax_minor::text, non_recoverable_tax_minor::text
+         FROM public.expense_claim_lines WHERE accounting_entity_id = $1 AND expense_id = $2 ORDER BY line_no ASC`,
+        [w.aeA, revExpId]
+      );
+      assert.equal(copiedLines.rows.length, 2);
+      assert.equal(copiedLines.rows[0]?.amount_minor, "10000");
+      assert.equal(copiedLines.rows[0]?.recoverable_tax_minor, "1500");
+      assert.equal(copiedLines.rows[1]?.amount_minor, "5000");
+      assert.equal(copiedLines.rows[1]?.non_recoverable_tax_minor, "750");
+
+      const revExpRow = await db.adminExec.query<{ fiscal_period_id: string }>(
+        `SELECT fiscal_period_id FROM public.expenses WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, revExpId]
+      );
+      assert.equal(revExpRow.rows[0]?.fiscal_period_id, w.period2Id);
+
+      // Verify audit log
+      const expAudit = await db.adminExec.query<{ action: string }>(
+        `SELECT action FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2`,
+        [w.aeA, revExpId]
+      );
+      assert.ok(expAudit.rows.some((r) => r.action === "expense_claim.reverse"));
     } finally {
       await db.close();
     }
