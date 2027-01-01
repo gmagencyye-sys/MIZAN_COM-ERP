@@ -168,7 +168,7 @@ export interface MizanPersistencePort {
   ): Promise<StoredIdempotencyRecord | null>;
 
   /** Which M38–M43 module owns a stored record's resource, or null for other modules. */
-  getRecoveryResourceKind?(
+  getRecoveryResourceKind(
     accountingEntityId: string,
     resourceId: string
   ): Promise<RecoveryResourceKind | null>;
@@ -377,6 +377,11 @@ export function createInMemoryPersistencePort(
   return {
     async getIdempotencyRecord(aeId, key) {
       return repo.idempotencyRecords.get(`${aeId}|${key}`) ?? null;
+    },
+
+    // The in-memory port has no M38–M43 write paths; production uses the PG port.
+    async getRecoveryResourceKind() {
+      return null;
     },
 
     async appendExchangeRate({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {

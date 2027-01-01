@@ -29,7 +29,7 @@ import {
   createIsolatedDb,
   type IsolatedDb,
 } from "./isolated-db.js";
-import { assertRecoveryContract } from "./idempotency-recovery-helper.js";
+import { assertRecoveryClassification, assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const ITEM_A = "11111111-1111-4111-8111-111111111111";
 const ITEM_B = "22222222-2222-4222-8222-222222222222";
@@ -1206,6 +1206,7 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db, verifier: world.tokenVerifier, tokens: Object.values(world.tokenByRole), aeId: world.aeA,
         kind: "bom", table: "bom_headers", actorRole: "owner", record: "bom", costFields: [],
       });
+      await assertRecoveryClassification(db, world.aeA, ["bom"]);
     } finally {
       if (typeof previousBackupEncryptionKey === "string") {
         process.env["MIZAN_BACKUP_ENC_KEY"] = previousBackupEncryptionKey;
@@ -1904,6 +1905,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
         kind: "production_order", table: "production_orders", actorRole: "operator", record: "production_order",
         costFields: ["total_material_cost_minor"], authorizedRole: "accountant", downgradeTo: "operator",
       });
+      await assertRecoveryClassification(db, world.aeA, ["production_order"]);
     } finally {
       await db.close();
     }

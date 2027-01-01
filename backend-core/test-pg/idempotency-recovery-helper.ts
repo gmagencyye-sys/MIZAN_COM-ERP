@@ -23,6 +23,8 @@ export async function assertRecoveryContract(params: {
   readonly downgradeTo?: RoleCode;
   /** Role the owner holds for the authorized checks, when the executing role cannot read costs. */
   readonly authorizedRole?: RoleCode;
+  /** Roles that keep the read permission: recovery must equal the original response. */
+  readonly parityRole?: RoleCode;
 }): Promise<void> {
   const { db, aeId } = params;
   const costFilter = params.costFields.length
@@ -85,6 +87,22 @@ export async function assertRecoveryContract(params: {
     assert.notEqual((await recover(token)).status, 200, `${params.kind}: another actor is refused`);
   }
 
+  if (params.parityRole) {
+    const original = await db.adminExec.query<{ data: Record<string, unknown> }>(
+      `SELECT response_body->'data' AS data FROM public.idempotency_records
+        WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
+      [aeId, stored.idempotency_key]
+    );
+    await setRole(params.parityRole);
+    try {
+      const res = await recover(ownerToken);
+      assert.equal(res.status, 200, `${params.kind}: as ${params.parityRole}`);
+      assert.deepEqual(res.json.record?.data, original.rows[0]?.data, `${params.kind}: ${params.parityRole} parity`);
+    } finally {
+      await setRole(params.actorRole);
+    }
+  }
+
   if (!params.downgradeTo) {
     if (params.authorizedRole) await setRole(params.actorRole);
     return;
@@ -99,5 +117,46 @@ export async function assertRecoveryContract(params: {
     }
   } finally {
     await setRole(params.actorRole);
+  }
+}
+
+/** Deliberately not imported from src: dropping a table from the code map must fail here. */
+const EXPECTED_RESOURCE_TABLES: ReadonlyArray<readonly [RecoveryResourceKind, string]> = [
+  ["payroll_run", "payroll_runs"],
+  ["rental", "rental_assets"],
+  ["rental", "rental_contracts"],
+  ["rental", "rental_installments"],
+  ["rental", "rental_installment_collections"],
+  ["rental", "rental_deposit_transactions"],
+  ["rental", "rental_maintenance_records"],
+  ["project", "projects"],
+  ["time_entry", "time_entries"],
+  ["work_order", "work_orders"],
+  ["bom", "bom_headers"],
+  ["production_order", "production_orders"],
+];
+
+/**
+ * Every resource table of the given kinds must hold at least one stored command,
+ * and the real PG port must classify each of them to its module (no silent null).
+ */
+export async function assertRecoveryClassification(
+  db: { readonly adminExec: SqlExecutor; readonly runner: PgSessionRunner },
+  aeId: string,
+  kinds: readonly RecoveryResourceKind[]
+): Promise<void> {
+  const port = createPgPersistencePort(db.runner);
+  for (const [kind, table] of EXPECTED_RESOURCE_TABLES) {
+    if (!kinds.includes(kind)) continue;
+    const rows = await db.adminExec.query<{ resource_id: string }>(
+      `SELECT DISTINCT i.resource_id FROM public.idempotency_records i
+         JOIN public.${table} t ON t.id = i.resource_id
+        WHERE i.accounting_entity_id = $1`,
+      [aeId]
+    );
+    assert.ok(rows.rows.length > 0, `${table}: no stored command exercises this mapping`);
+    for (const row of rows.rows) {
+      assert.equal(await port.getRecoveryResourceKind(aeId, row.resource_id), kind, table);
+    }
   }
 }

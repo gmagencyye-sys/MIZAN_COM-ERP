@@ -14,7 +14,7 @@ import {
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { canRunTwoConnectionPgTests, createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
-import { assertRecoveryContract } from "./idempotency-recovery-helper.js";
+import { assertRecoveryClassification, assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const createIsolatedDb = (label: string) =>
   createSharedIsolatedDb("e4_m40", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
@@ -734,6 +734,7 @@ describe("PR #14 — Wave E4 Slice 4: M40 Projects & Time Tracking (PostgreSQL +
         ...recovery, kind: "payroll_run", table: "payroll_runs", actorRole: "accountant", record: null,
         costFields: ["gross_total_minor", "net_total_minor"], downgradeTo: "operator",
       });
+      await assertRecoveryClassification(db, world.aeA, ["project", "time_entry", "payroll_run"]);
     } finally {
       await db.close();
     }

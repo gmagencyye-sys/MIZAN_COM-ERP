@@ -19,6 +19,22 @@ export const RECOVERY_READ_PERMISSIONS = {
 } as const;
 
 export type RecoveryResourceKind = keyof typeof RECOVERY_READ_PERMISSIONS;
+/** Every table whose id can be the resource_id of an M38–M43 command. */
+export const RECOVERY_RESOURCE_TABLES: ReadonlyArray<readonly [RecoveryResourceKind, string]> = [
+  ["payroll_run", "payroll_runs"],
+  ["rental", "rental_assets"],
+  ["rental", "rental_contracts"],
+  ["rental", "rental_installments"],
+  ["rental", "rental_installment_collections"],
+  ["rental", "rental_deposit_transactions"],
+  ["rental", "rental_maintenance_records"],
+  ["project", "projects"],
+  ["time_entry", "time_entries"],
+  ["work_order", "work_orders"],
+  ["bom", "bom_headers"],
+  ["production_order", "production_orders"],
+];
+
 export type PermissionPredicate = (role: RoleCode, permission: string) => boolean;
 
 export function assertRecoveryReadable(kind: RecoveryResourceKind, role: RoleCode, can: PermissionPredicate): void {

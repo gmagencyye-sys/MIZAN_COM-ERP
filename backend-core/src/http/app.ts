@@ -379,7 +379,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     }
 
     const kind = record.resourceId
-      ? await persistence.getRecoveryResourceKind?.(aeId, record.resourceId)
+      ? await persistence.getRecoveryResourceKind(aeId, record.resourceId)
       : null;
     if (kind) {
       assertRecoveryReadable(kind, ctx.actor.role_code, deps.recoveryPermissionPredicate ?? hasPermission);

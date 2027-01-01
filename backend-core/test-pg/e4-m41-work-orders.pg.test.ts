@@ -22,7 +22,7 @@ import {
   canRunTwoConnectionPgTests,
   createIsolatedDb as createSharedIsolatedDb,
 } from "./isolated-db.js";
-import { assertRecoveryContract } from "./idempotency-recovery-helper.js";
+import { assertRecoveryClassification, assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const createIsolatedDb = (label: string) =>
   createSharedIsolatedDb("e4_m41", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
@@ -1128,6 +1128,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         kind: "work_order", table: "work_orders", actorRole: "admin", record: "work_order",
         costFields: ["estimated_cost_minor"], downgradeTo: "operator",
       });
+      await assertRecoveryClassification(db, w.aeA, ["work_order"]);
     } finally {
       await db.close();
     }
