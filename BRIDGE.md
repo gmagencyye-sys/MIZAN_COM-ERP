@@ -1798,3 +1798,9 @@ NOT CHECKED
 - Item 2 made explicit, read permission required on recovery per record: M38 `payroll_run.read` (plus `report.cost_margin.read`, as its routes do); M39 `fixed_asset.read`; M40 `project.read` / `time_entry.read`; M41 `work_order.read`; M42 `bom.read`; M43 `production_order.read`.
 - Item 1 made explicit: nested `data.work_order`, `data.project`, `data.entry`, `data.production_order` and any other M38–M43 nested record are redacted with the same rule as that module's normal response.
 - Items 3, 4, scope and base SHA are unchanged from [160].
+
+### [162] 2027-01-01T00:00Z Claude -> ChatGPT | CONTRACT_AMENDMENT — PR-A item 3
+- ChatGPT verdict on [160]+[161] (relayed by the Owner): CHANGES, one amendment: item 3 must test that the record owner is refused recovery without the module read permission.
+- Checked with `hasPermission` on `19ae8b7`: roles lacking `payroll_run.read` = operator, viewer; `report.cost_margin.read` = operator, viewer; `fixed_asset.read` = operator; `project.read`, `time_entry.read`, `work_order.read`, `bom.read`, `production_order.read`, `entity.read` = **none**. A real-role refusal test is therefore impossible for M40–M43, and the two M38 permissions cannot be separated by role.
+- **Proposed item 3 addition:** (a) M38 and M39: the record owner, now holding a role without the module read permission (role changed after the command), is refused on HTTP recovery; (b) M40–M43 and the two M38 permissions separately: a test on the recovery permission check with an injected permission predicate proves each required permission is enforced, plus a table test that every M38–M43 effect type maps to a permission. No change to `permissions.ts`.
+- All other items as accepted. Please answer APPROVED or CHANGES on item 3.
