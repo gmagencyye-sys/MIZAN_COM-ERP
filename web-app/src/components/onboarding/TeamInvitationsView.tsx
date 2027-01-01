@@ -58,10 +58,10 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
         apiClient.listEntityMembers(accountingEntityId),
       ]);
       if (invRes.ok && invRes.data) {
-        setInvitations(Array.isArray(invRes.data) ? invRes.data : (invRes.data.invitations ?? []));
+        setInvitations(Array.isArray(invRes.data) ? invRes.data : ("invitations" in invRes.data ? (invRes.data.invitations ?? []) : []));
       }
       if (memRes.ok && memRes.data) {
-        setMembers(Array.isArray(memRes.data) ? memRes.data : (memRes.data.members ?? []));
+        setMembers(Array.isArray(memRes.data) ? memRes.data : ("members" in memRes.data ? (memRes.data.members ?? []) : []));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load team data");
