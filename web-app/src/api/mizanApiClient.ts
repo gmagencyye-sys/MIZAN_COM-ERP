@@ -3301,10 +3301,9 @@ export class MizanWebApiClient {
     payload: {
       readonly invited_email: string;
       readonly role_code: "owner" | "admin" | "accountant" | "operator" | "viewer";
-      readonly custom_message?: string;
     }
   ) {
-    return this.requestJson<EntityInvitationItem>(
+    return this.requestJson<EntityInvitationItem & { readonly invite_token?: string }>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`,
       { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
@@ -3312,7 +3311,9 @@ export class MizanWebApiClient {
   }
 
   listInvitations(aeId: string) {
-    return this.requestJson<readonly EntityInvitationItem[]>(
+    return this.requestJson<
+      readonly EntityInvitationItem[] | { readonly accounting_entity_id?: string; readonly invitations?: readonly EntityInvitationItem[] }
+    >(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`
     );
@@ -3326,7 +3327,7 @@ export class MizanWebApiClient {
     );
   }
 
-  acceptInvitation(payload: { readonly invitation_token?: string; readonly invitation_id?: string }) {
+  acceptInvitation(payload: { readonly invite_token: string }) {
     return this.requestJson<{ readonly accepted: boolean; readonly membership_id: string }>(
       "POST",
       "/api/v1/invitations/accept",
@@ -3335,7 +3336,9 @@ export class MizanWebApiClient {
   }
 
   listEntityMembers(aeId: string) {
-    return this.requestJson<readonly EntityMemberItem[]>(
+    return this.requestJson<
+      readonly EntityMemberItem[] | { readonly accounting_entity_id?: string; readonly members?: readonly EntityMemberItem[] }
+    >(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/members`
     );

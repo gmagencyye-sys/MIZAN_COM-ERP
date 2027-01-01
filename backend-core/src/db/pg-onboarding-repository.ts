@@ -974,6 +974,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
                 resource_type: "invitation",
               });
             }
+            assertCanAssignOrManageRole(ctx.actor.role_code, existing.role_code);
             if (existing.status !== "PENDING") {
               throw new MizanApiError(
                 "CONFLICT",

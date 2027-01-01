@@ -1086,6 +1086,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       membershipStore: deps.membershipStore,
     });
     assertPermission(ctx.actor.role_code, "audit_event.read");
+    assertPermission(ctx.actor.role_code, "audit_event.export");
     assertPermission(ctx.actor.role_code, "export.csv");
 
     const rawBody = await c.req.json().catch(() => ({}));

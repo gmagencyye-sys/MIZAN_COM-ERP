@@ -92,7 +92,11 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   const rangeEnd = Math.min(auditOffset + auditEvents.length, totalCount);
 
   const filteredPermissions = useMemo(() => {
-    const perms = rbacCatalog?.permissions ?? [];
+    const rawCatalog = rbacCatalog as unknown as {
+      permissions?: ReadonlyArray<{ key: string; resource: string; moduleCode: string; action: string; description?: string; category?: string }>;
+      catalog?: ReadonlyArray<{ key: string; resource: string; moduleCode: string; action: string; description?: string; category?: string }>;
+    } | null;
+    const perms = rawCatalog?.permissions ?? rawCatalog?.catalog ?? [];
     const q = permQuery.trim().toLowerCase();
     if (!q) return perms;
     return perms.filter(

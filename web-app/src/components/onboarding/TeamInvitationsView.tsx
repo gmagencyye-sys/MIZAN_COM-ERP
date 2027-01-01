@@ -57,8 +57,12 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
         apiClient.listInvitations(accountingEntityId),
         apiClient.listEntityMembers(accountingEntityId),
       ]);
-      if (invRes.ok && invRes.data) setInvitations(invRes.data);
-      if (memRes.ok && memRes.data) setMembers(memRes.data);
+      if (invRes.ok && invRes.data) {
+        setInvitations(Array.isArray(invRes.data) ? invRes.data : (invRes.data.invitations ?? []));
+      }
+      if (memRes.ok && memRes.data) {
+        setMembers(Array.isArray(memRes.data) ? memRes.data : (memRes.data.members ?? []));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load team data");
     } finally {
@@ -80,13 +84,13 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
       const res = await apiClient.createInvitation(accountingEntityId, {
         invited_email: inviteEmail.trim().toLowerCase(),
         role_code: inviteRole,
-        custom_message: customMsg.trim() || undefined,
       });
       if (res.ok) {
+        const oneTimeToken = res.data?.invite_token;
         setMessage(
           isAr
-            ? `تم إرسال الدعوة إلى ${inviteEmail} بدور ${inviteRole} بنجاح.`
-            : `Invitation sent to ${inviteEmail} as ${inviteRole} successfully.`
+            ? `تم إرسال الدعوة إلى ${inviteEmail} بدور ${inviteRole} بنجاح.${oneTimeToken ? ` رمز الدعوة لمرة واحدة: ${oneTimeToken}` : ""}`
+            : `Invitation sent to ${inviteEmail} as ${inviteRole} successfully.${oneTimeToken ? ` One-time invite token: ${oneTimeToken}` : ""}`
         );
         setInviteEmail("");
         setCustomMsg("");
@@ -148,7 +152,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
     setError(null);
     setMessage(null);
     try {
-      const res = await apiClient.acceptInvitation({ invitation_token: acceptToken.trim() });
+      const res = await apiClient.acceptInvitation({ invite_token: acceptToken.trim() });
       if (res.ok) {
         setMessage(isAr ? "تم قبول الدعوة بنجاح!" : "Invitation accepted successfully!");
         setAcceptToken("");
@@ -312,24 +316,27 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  invitations.map((inv) => (
+                  invitations.map((inv) => {
+                    const statusUpper = String(inv.status ?? "").toUpperCase();
+                    const expiresRaw = (inv as unknown as { expires_at?: string; expires_at_utc?: string }).expires_at ?? inv.expires_at_utc;
+                    return (
                     <tr key={inv.id}>
                       <td className="py-2 px-3 font-medium text-slate-900 dark:text-slate-100">{inv.invited_email}</td>
                       <td className="py-2 px-3">{inv.role_code}</td>
                       <td className="py-2 px-3">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          inv.status === "pending"
+                          statusUpper === "PENDING"
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                            : inv.status === "accepted"
+                            : statusUpper === "ACCEPTED"
                             ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                         }`}>
                           {inv.status}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-slate-500">{new Date(inv.expires_at_utc).toLocaleDateString()}</td>
+                      <td className="py-2 px-3 text-slate-500">{expiresRaw ? new Date(expiresRaw).toLocaleDateString() : "—"}</td>
                       <td className="py-2 px-3 text-end">
-                        {inv.status === "pending" && canManageMembers && (
+                        {statusUpper === "PENDING" && canManageMembers && (
                           <button
                             type="button"
                             data-testid="team-invitation-revoke"
@@ -341,7 +348,8 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                         )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
