@@ -14,6 +14,7 @@ import {
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { canRunTwoConnectionPgTests, createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
+import { assertRecoveryClassification, assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const createIsolatedDb = (label: string) =>
   createSharedIsolatedDb("e4_m39", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
@@ -1147,6 +1148,13 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       });
       assert.equal(closeRes.status, 200);
       assert.equal((closeRes.json["data"] as Record<string, unknown>)["status"], "closed");
+
+      // PR-A: idempotency recovery (M39 has no cost redaction in its normal responses).
+      await assertRecoveryContract({
+        db, verifier: w.verifier, tokens: ["tok-m39-owner-a", "tok-m39-admin-a", "tok-m39-acct-a", "tok-m39-op-a", "tok-m39-view-a"], aeId: w.aeA,
+        kind: "rental", table: "rental_assets", actorRole: "accountant", record: null, costFields: [], downgradeTo: "operator", parityRole: "viewer",
+      });
+      await assertRecoveryClassification(db, w.aeA, ["rental"]);
     } finally {
       await db.close();
     }

@@ -150,7 +150,7 @@ function mapTimeEntryRow(row: TimeEntryRow, includeCostMargin: boolean): TimeEnt
   };
 }
 
-function redactTimeEntryRecord(entry: TimeEntryRecord, includeCostMargin: boolean): TimeEntryRecord {
+export function redactTimeEntryRecord(entry: TimeEntryRecord, includeCostMargin: boolean): TimeEntryRecord {
   if (includeCostMargin) return entry;
   return {
     ...entry,

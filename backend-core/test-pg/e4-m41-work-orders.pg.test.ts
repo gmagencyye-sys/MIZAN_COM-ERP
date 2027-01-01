@@ -22,6 +22,7 @@ import {
   canRunTwoConnectionPgTests,
   createIsolatedDb as createSharedIsolatedDb,
 } from "./isolated-db.js";
+import { assertRecoveryClassification, assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const createIsolatedDb = (label: string) =>
   createSharedIsolatedDb("e4_m41", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
@@ -1120,6 +1121,14 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         (row) => row.currency_code === "SAR" && row.cancelled_count === 4 && row.actual_spent_minor === "3450"
       ), "cancelled actuals must include four cancelled work orders: three saved 750 actuals and deferred 1200 actual cost");
       await assertZeroReconciliations();
+
+      // PR-A: idempotency recovery.
+      await assertRecoveryContract({
+        db, verifier: w.tokenVerifier, tokens: ["tok-m41-owner-a", "tok-m41-admin-a", "tok-m41-acct-a", "tok-m41-op-a", "tok-m41-view-a"], aeId: w.aeA,
+        kind: "work_order", table: "work_orders", actorRole: "admin", record: "work_order",
+        costFields: ["estimated_cost_minor"], downgradeTo: "operator",
+      });
+      await assertRecoveryClassification(db, w.aeA, ["work_order"]);
     } finally {
       await db.close();
     }

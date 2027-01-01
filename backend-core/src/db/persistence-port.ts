@@ -152,6 +152,8 @@ export interface BackendCoreRepository {
   nextSequenceNumber(accountingEntityId: string, seriesCode: string, siteCode: string | null): number;
 }
 
+import type { RecoveryResourceKind } from "../http/idempotency-recovery.js";
+
 export interface CommandExecutionResult {
   readonly statusCode: 200 | 201;
   readonly body: Record<string, unknown>;
@@ -164,6 +166,12 @@ export interface MizanPersistencePort {
     accountingEntityId: string,
     idempotencyKey: string
   ): Promise<StoredIdempotencyRecord | null>;
+
+  /** Which M38–M43 module owns a stored record's resource, or null for other modules. */
+  getRecoveryResourceKind(
+    accountingEntityId: string,
+    resourceId: string
+  ): Promise<RecoveryResourceKind | null>;
 
   appendExchangeRate(params: {
     readonly ctx: TrustedRequestContext;
@@ -369,6 +377,11 @@ export function createInMemoryPersistencePort(
   return {
     async getIdempotencyRecord(aeId, key) {
       return repo.idempotencyRecords.get(`${aeId}|${key}`) ?? null;
+    },
+
+    // The in-memory port has no M38–M43 write paths; production uses the PG port.
+    async getRecoveryResourceKind() {
+      return null;
     },
 
     async appendExchangeRate({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
