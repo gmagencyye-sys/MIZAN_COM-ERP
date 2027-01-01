@@ -14,6 +14,7 @@ import {
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { canRunTwoConnectionPgTests, createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
+import { assertRecoveryContract } from "./idempotency-recovery-helper.js";
 
 const createIsolatedDb = (label: string) =>
   createSharedIsolatedDb("e4_m40", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
@@ -697,6 +698,42 @@ describe("PR #14 — Wave E4 Slice 4: M40 Projects & Time Tracking (PostgreSQL +
         headers: { Authorization: "Bearer tok-m40-owner-b" },
       });
       assert.equal(crossRead.status, 404);
+
+      // PR-A: idempotency recovery for M40 and M38.
+      const recovery = { db, verifier: world.tokenVerifier, tokens: ["tok-m40-owner-a", "tok-m40-admin-a", "tok-m40-acct-a", "tok-m40-op-a", "tok-m40-view-a"], aeId: world.aeA };
+      await assertRecoveryContract({ ...recovery, kind: "project", table: "projects", actorRole: "admin", record: "project", costFields: [], downgradeTo: "viewer" });
+      await assertRecoveryContract({
+        ...recovery, kind: "time_entry", table: "time_entries", actorRole: "admin", record: "entry",
+        costFields: ["hourly_rate_minor", "computed_amount_minor"], downgradeTo: "operator",
+      });
+
+      const payrollPeriod = randomUUID();
+      const [salaryAcc, payableAcc, deductionsAcc] = [randomUUID(), randomUUID(), randomUUID()];
+      await db.adminExec.query(
+        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+         VALUES ($1, $2, 'PAY-2026', 'Payroll 2026', '2026-01-01', '2099-12-31', 'open')`,
+        [payrollPeriod, world.aeA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable)
+         VALUES ($1, $4, '6100', 'Salaries', 'expense', 'debit', 'SAR', true),
+                ($2, $4, '2300', 'Payroll Payable', 'liability', 'credit', 'SAR', true),
+                ($3, $4, '2310', 'Deductions Payable', 'liability', 'credit', 'SAR', true)`,
+        [salaryAcc, payableAcc, deductionsAcc, world.aeA]
+      );
+      const payrollRes = await sendSignedCommand({
+        app, method: "POST", aeId: world.aeA, subPath: "/payroll-runs", token: "tok-m40-acct-a",
+        payload: {
+          run_code: "PR-A-001", fiscal_period_id: payrollPeriod, currency_code: "SAR", exchange_rate: "1.000000",
+          salary_expense_account_id: salaryAcc, payroll_payable_account_id: payableAcc,
+          deductions_payable_account_id: deductionsAcc, employee_ids: [world.empA1],
+        },
+      });
+      assert.equal(payrollRes.status, 201, JSON.stringify(payrollRes.json));
+      await assertRecoveryContract({
+        ...recovery, kind: "payroll_run", table: "payroll_runs", actorRole: "accountant", record: null,
+        costFields: ["gross_total_minor", "net_total_minor"], downgradeTo: "operator",
+      });
     } finally {
       await db.close();
     }
