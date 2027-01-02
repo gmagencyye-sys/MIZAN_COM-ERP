@@ -106,12 +106,14 @@ export interface UniversalFoundationPort {
   reserveQuota(
     accountingEntityId: string,
     payload: ReserveQuotaPayload,
+    idempotencyKey: string,
     actorPrincipalId: string,
     auditCtx?: UniversalAuditContext
   ): Promise<QuotaReservationResponse>;
   consumeQuota(
     accountingEntityId: string,
     payload: ConsumeQuotaPayload,
+    idempotencyKey: string,
     actorPrincipalId: string,
     auditCtx?: UniversalAuditContext
   ): Promise<{ balance_after: string; recorded_at_utc: string }>;
@@ -311,16 +313,38 @@ function compareScalars(a: unknown, b: unknown): number | null {
   const ca = toComparableScalar(a);
   const cb = toComparableScalar(b);
   if (ca === null || cb === null) return null;
-  if (typeof ca === "bigint" && typeof cb === "bigint") {
-    return ca < cb ? -1 : ca > cb ? 1 : 0;
-  }
-  const na = typeof ca === "bigint" ? Number(ca) : ca;
-  const nb = typeof cb === "bigint" ? Number(cb) : cb;
-  return na < nb ? -1 : na > nb ? 1 : 0;
+  if (typeof ca === "bigint" && typeof cb === "number") return compareBigIntToFraction(ca, cb);
+  if (typeof ca === "number" && typeof cb === "bigint") return -compareBigIntToFraction(cb, ca);
+  return ca < cb ? -1 : ca > cb ? 1 : 0;
 }
 
+// toComparableScalar leaves only non-integers as numbers here (unsafe integers are rejected earlier),
+// so a BigInt never equals one and Number(bigint) is never needed.
+function compareBigIntToFraction(i: bigint, f: number): number {
+  return i > BigInt(Math.floor(f)) ? 1 : -1;
+}
+
+// An integer outside the safe range has already lost digits while being parsed: reject, never compare.
+function assertSafeNumbers(value: unknown, label: string): void {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+      throw new UniversalFoundationError(
+        422,
+        "VALIDATION_FAILED",
+        `${label} contains an integer outside the safe range; send large integers as strings.`
+      );
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) assertSafeNumbers(item, label);
+  }
+}
+
+// requireLeafOperands is for newly written rules; stored rules keep their previous evaluation.
 function validateAstStructure(
   node: AstNode,
+  requireLeafOperands = false,
   depth = 0,
   budget: { count: number } = { count: 0 }
 ): void {
@@ -336,14 +360,33 @@ function validateAstStructure(
       throw new UniversalFoundationError(422, "VALIDATION_FAILED", `${node.op} operator requires at least one child node.`);
     }
     for (const child of node.children) {
-      validateAstStructure(child, depth + 1, budget);
+      validateAstStructure(child, requireLeafOperands, depth + 1, budget);
     }
   } else if (node.op === "NOT") {
     if (!node.children || node.children.length !== 1 || !node.children[0]) {
       throw new UniversalFoundationError(422, "VALIDATION_FAILED", "NOT operator requires exactly one child node.");
     }
-    validateAstStructure(node.children[0], depth + 1, budget);
+    validateAstStructure(node.children[0], requireLeafOperands, depth + 1, budget);
+  } else if (
+    requireLeafOperands &&
+    (typeof node.field !== "string" || node.field.trim().length === 0 || node.value === undefined)
+  ) {
+    throw new UniversalFoundationError(422, "VALIDATION_FAILED", `${node.op} operator requires a non-empty field and value.`);
   }
+}
+
+function validateNewRuleAst(ast: AstNode): void {
+  validateAstStructure(ast, true);
+  assertSafeNumbers(ast, "ast_expression");
+}
+
+// Every input is checked before the first rule runs.
+function assertEvaluableRules(
+  rules: readonly { readonly rule_code: string; readonly ast_expression: unknown }[],
+  contextData: Record<string, unknown>
+): void {
+  assertSafeNumbers(contextData, "context_data");
+  for (const rule of rules) assertSafeNumbers(rule.ast_expression, `Rule ${rule.rule_code}`);
 }
 
 export function evalAstNode(
@@ -353,6 +396,8 @@ export function evalAstNode(
 ): boolean {
   if (depth === 0) {
     validateAstStructure(node);
+    assertSafeNumbers(node, "ast_expression");
+    assertSafeNumbers(context, "context_data");
   }
   switch (node.op) {
     case "AND": {
@@ -399,11 +444,15 @@ export function evalAstNode(
     }
     case "IN":
       return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
-        ? (node.value as unknown[]).includes(context[node.field])
+        ? (node.value as unknown[]).some(
+            (item) => item === context[node.field!] || compareScalars(context[node.field!], item) === 0
+          )
         : false;
     case "NOT_IN":
       return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
-        ? !(node.value as unknown[]).includes(context[node.field])
+        ? !(node.value as unknown[]).some(
+            (item) => item === context[node.field!] || compareScalars(context[node.field!], item) === 0
+          )
         : false;
     default:
       return false;
@@ -593,6 +642,17 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     });
   }
 
+  async function withQuotaGuard<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("QUOTA_LIMIT_EXCEEDED")) {
+        throw new UniversalFoundationError(503, "QUOTA_EXCEEDED", "Quota limit exceeded.");
+      }
+      throw err;
+    }
+  }
+
   async function ensureAndLockEntityQuotaRow(
     tx: SqlExecutor,
     accountingEntityId: string
@@ -613,8 +673,8 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
        ) VALUES (
          $1, 'STANDARD', 10, 5, 10000,
          1073741824, 0,
-         date_trunc('month', now())::date,
-         (date_trunc('month', now()) + interval '1 month - 1 day')::date
+         date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+         (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month - 1 day')::date
        )
        ON CONFLICT (accounting_entity_id) DO NOTHING`,
       [accountingEntityId]
@@ -640,6 +700,17 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     );
     const q = rowRes.rows[0];
     if (!q) {
+  async function withQuotaGuard<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("QUOTA_LIMIT_EXCEEDED")) {
+        throw new UniversalFoundationError(503, "QUOTA_EXCEEDED", "Quota limit exceeded.");
+      }
+      throw err;
+    }
+  }
+
       throw new UniversalFoundationError(404, "NOT_FOUND", "Accounting entity quota record not found.");
     }
     return q;
@@ -685,6 +756,10 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       `SELECT resource_type, GREATEST(0, COALESCE(SUM(delta_amount), 0))::text AS total_used
        FROM public.quota_usage_ledger
        WHERE accounting_entity_id = $1
+         AND (
+           resource_type NOT IN ('JOURNAL_ENTRY', 'API_CALL')
+           OR recorded_at_utc >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+         )
        GROUP BY resource_type`,
       [accountingEntityId]
     );
@@ -732,6 +807,10 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
         available: (available > 0n ? available : 0n).toString(),
       };
     };
+         AND (
+           resource_type NOT IN ('JOURNAL_ENTRY', 'API_CALL')
+           OR recorded_at_utc >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+         )
 
     return {
       accounting_entity_id: accountingEntityId,
@@ -1159,7 +1238,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       });
     },
 
-    async reserveQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+    async reserveQuota(accountingEntityId, payload, idempotencyKey, actorPrincipalId, auditCtx) {
       return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
         await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
         const existingRes = await tx.query<{
@@ -1171,18 +1250,21 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           idempotency_key: string;
           expires_at_utc: unknown;
           created_at_utc: unknown;
+          ttl_seconds: number;
         }>(
           `SELECT id, accounting_entity_id, resource_type, reserved_amount::text, status,
-                  idempotency_key, expires_at_utc, created_at_utc
+                  idempotency_key, expires_at_utc, created_at_utc,
+                  EXTRACT(EPOCH FROM (expires_at_utc - created_at_utc))::int AS ttl_seconds
            FROM public.quota_reservations
            WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
-          [accountingEntityId, payload.idempotency_key]
+          [accountingEntityId, idempotencyKey]
         );
         const existing = existingRes.rows[0];
         if (existing) {
           if (
             existing.resource_type !== payload.resource_type ||
-            existing.reserved_amount !== payload.reserved_amount
+            existing.reserved_amount !== payload.reserved_amount ||
+            existing.ttl_seconds !== payload.ttl_seconds
           ) {
             throw new UniversalFoundationError(
               409,
@@ -1212,12 +1294,13 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           );
         }
 
-        const insRes = await tx.query<{
+        const insRes = await withQuotaGuard(() => tx.query<{
           id: string;
           accounting_entity_id: string;
           resource_type: QuotaResourceType;
           reserved_amount: string;
           status: QuotaReservationResponse["status"];
+          ttl_seconds: number;
           idempotency_key: string;
           expires_at_utc: unknown;
           created_at_utc: unknown;
@@ -1232,11 +1315,11 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             accountingEntityId,
             payload.resource_type,
             payload.reserved_amount,
-            payload.idempotency_key,
+            idempotencyKey,
             actorPrincipalId,
             payload.ttl_seconds,
           ]
-        );
+        ));
         const created = insRes.rows[0]!;
         await appendUniversalAudit(tx, {
           accountingEntityId,
@@ -1261,7 +1344,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       });
     },
 
-    async consumeQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+    async consumeQuota(accountingEntityId, payload, idempotencyKey, actorPrincipalId, auditCtx) {
       return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
         await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
         const existingRes = await tx.query<{
@@ -1269,17 +1352,40 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           delta_amount: string;
           balance_after: string;
           recorded_at_utc: unknown;
+          same_request: boolean;
         }>(
-          `SELECT resource_type, delta_amount::text, balance_after::text, recorded_at_utc
-           FROM public.quota_usage_ledger
-           WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
-          [accountingEntityId, payload.idempotency_key]
+          // The ledger has no reservation column: the reservation consumed by this entry
+          // carries the same transaction timestamp.
+          `SELECT l.resource_type, l.delta_amount::text, l.balance_after::text, l.recorded_at_utc,
+                  (l.reference_document_type IS NOT DISTINCT FROM $3::text
+                   AND l.reference_document_id IS NOT DISTINCT FROM $4::uuid
+                   AND CASE WHEN $5::uuid IS NULL
+                         THEN NOT EXISTS (SELECT 1 FROM public.quota_reservations r
+                                          WHERE r.accounting_entity_id = $1 AND r.consumed_at_utc = l.recorded_at_utc)
+                         ELSE EXISTS (SELECT 1 FROM public.quota_reservations r
+                                      WHERE r.accounting_entity_id = $1 AND r.id = $5::uuid
+                                        AND r.consumed_at_utc = l.recorded_at_utc)
+                       END) AS same_request
+           FROM public.quota_usage_ledger l
+           WHERE l.accounting_entity_id = $1 AND l.idempotency_key = $2`,
+          [
+            accountingEntityId,
+            idempotencyKey,
+            payload.reference_document_type ?? null,
+            payload.reference_document_id ?? null,
+            payload.reservation_id ?? null,
+          ]
+<<<<<<< Updated upstream
+        ));
+=======
         );
+>>>>>>> Stashed changes
         const existing = existingRes.rows[0];
         if (existing) {
           if (
             existing.resource_type !== payload.resource_type ||
-            existing.delta_amount !== payload.delta_amount
+            existing.delta_amount !== payload.delta_amount ||
+            !existing.same_request
           ) {
             throw new UniversalFoundationError(
               409,
@@ -1316,6 +1422,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             throw new UniversalFoundationError(404, "NOT_FOUND", "Quota reservation not found.");
           }
           if (rsv.resource_type !== payload.resource_type) {
+          same_request: boolean;
             throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Reservation resource_type mismatch.");
           }
           if (rsv.status !== "ACTIVE") {
@@ -1345,10 +1452,21 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           }
         }
 
-        const currentUsed = BigInt(resInfo.used);
-        const balanceAfter = currentUsed + deltaBigInt;
+        // The DB ledger guard (fn_w0a_guard_quota_ledger_insert) checks balance_after against the
+        // lifetime sum, not the monthly "used" figure.
+        const priorRes = await tx.query<{ prior: string }>(
+          `SELECT GREATEST(0, COALESCE(SUM(delta_amount), 0))::text AS prior
+           FROM public.quota_usage_ledger
+           WHERE accounting_entity_id = $1 AND resource_type = $2`,
+          [accountingEntityId, payload.resource_type]
+        );
+        let prior = BigInt(priorRes.rows[0]!.prior);
+        if (payload.resource_type === "STORAGE_BYTES" && BigInt(resInfo.used) > prior) {
+          prior = BigInt(resInfo.used);
+        }
+        const balanceAfter = prior + deltaBigInt;
 
-        const insRes = await tx.query<{
+        const insRes = await withQuotaGuard(() => tx.query<{
           id: string;
           balance_after: string;
           recorded_at_utc: unknown;
@@ -1364,12 +1482,12 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             payload.resource_type,
             payload.delta_amount,
             balanceAfter.toString(),
-            payload.idempotency_key,
+            idempotencyKey,
             actorPrincipalId,
             payload.reference_document_type ?? null,
             payload.reference_document_id ?? null,
           ]
-        );
+        ));
         const row = insRes.rows[0]!;
 
         if (payload.resource_type === "STORAGE_BYTES") {
@@ -1420,7 +1538,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
            SET status = 'RELEASED', released_at_utc = now()
            WHERE id = $1`,
           [reservationId]
-        );
+        ));
         await appendUniversalAudit(tx, {
           accountingEntityId,
           actorPrincipalId,
@@ -1676,8 +1794,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     },
 
     async createDeclarativeRule(accountingEntityId, payload, actorPrincipalId, auditCtx) {
-      // Validate AST depth upfront
-      evalAstNode(payload.ast_expression, {});
+      validateNewRuleAst(payload.ast_expression);
       return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
         const res = await tx.query<any>(
           `INSERT INTO public.declarative_rules (
@@ -1782,6 +1899,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
            ORDER BY created_at_utc ASC`,
           [accountingEntityId, targetEvent]
         );
+        assertEvaluableRules(res.rows, contextData);
         return res.rows.map((row) => ({
           rule_code: row.rule_code,
           matched: evalAstNode(row.ast_expression, contextData),
@@ -2159,19 +2277,28 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       return withUniversalTx(
         { accountingEntityId, principalId: auditCtx?.principalId ?? null },
         async (tx) => {
+          const current = await tx.query<{ status: string }>(
+            `SELECT status FROM public.registered_devices
+             WHERE id = $1 AND accounting_entity_id = $2
+             FOR UPDATE`,
+            [deviceId, accountingEntityId]
+          );
+          if (!current.rows[0]) {
+            throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
+          }
+          if (current.rows[0].status === "REVOKED" && status !== "REVOKED") {
+            throw new UniversalFoundationError(409, "CONFLICT", "Cannot reactivate a permanently REVOKED device.");
+          }
           const res = await tx.query<any>(
             `UPDATE public.registered_devices
              SET status = $3,
-                 revoked_at_utc = CASE WHEN $3 = 'REVOKED' THEN now() ELSE NULL END,
+                 revoked_at_utc = CASE WHEN $3 = 'REVOKED' THEN COALESCE(revoked_at_utc, now()) ELSE NULL END,
                  revocation_reason = CASE WHEN $3 IN ('REVOKED', 'SUSPENDED') THEN COALESCE($4, revocation_reason) ELSE NULL END
              WHERE id = $1 AND accounting_entity_id = $2
              RETURNING *`,
             [deviceId, accountingEntityId, status, reason ?? null]
           );
-          const d = res.rows[0];
-          if (!d) {
-            throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
-          }
+          const d = res.rows[0]!;
           if (auditCtx) {
             await appendUniversalAudit(tx, {
               accountingEntityId,
@@ -2434,15 +2561,17 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
 
   async reserveQuota(
     accountingEntityId: string,
-    payload: ReserveQuotaPayload
+    payload: ReserveQuotaPayload,
+    idempotencyKey: string
   ): Promise<QuotaReservationResponse> {
     const existingKey = Array.from(this.quotaReservations.values()).find(
-      (r) => r.accounting_entity_id === accountingEntityId && r.idempotency_key === payload.idempotency_key
+      (r) => r.accounting_entity_id === accountingEntityId && r.idempotency_key === idempotencyKey
     );
     if (existingKey) {
       if (
         existingKey.resource_type !== payload.resource_type ||
-        existingKey.reserved_amount !== payload.reserved_amount
+        existingKey.reserved_amount !== payload.reserved_amount ||
+        Date.parse(existingKey.expires_at_utc) - Date.parse(existingKey.created_at_utc) !== payload.ttl_seconds * 1000
       ) {
         throw new UniversalFoundationError(
           409,
@@ -2471,7 +2600,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
       resource_type: payload.resource_type,
       reserved_amount: payload.reserved_amount,
       status: "ACTIVE",
-      idempotency_key: payload.idempotency_key,
+      idempotency_key: idempotencyKey,
       expires_at_utc: expiresAt.toISOString(),
       created_at_utc: now.toISOString(),
     };
@@ -2480,23 +2609,24 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     return reservation;
   }
 
-  private readonly quotaLedgerMeta = new Map<
-    string,
-    { resource_type: QuotaResourceType; delta_amount: string }
-  >();
+  private readonly quotaLedgerRequests = new Map<string, string>();
 
   async consumeQuota(
     accountingEntityId: string,
-    payload: ConsumeQuotaPayload
+    payload: ConsumeQuotaPayload,
+    idempotencyKey: string
   ): Promise<{ balance_after: string; recorded_at_utc: string }> {
-    const ledgerKey = `${accountingEntityId}:${payload.idempotency_key}`;
+    const ledgerKey = `${accountingEntityId}:${idempotencyKey}`;
+    const request = JSON.stringify([
+      payload.resource_type,
+      payload.delta_amount,
+      payload.reservation_id ?? null,
+      payload.reference_document_type ?? null,
+      payload.reference_document_id ?? null,
+    ]);
     const existing = this.quotaLedger.get(ledgerKey);
     if (existing) {
-      const meta = this.quotaLedgerMeta.get(ledgerKey);
-      if (
-        meta &&
-        (meta.resource_type !== payload.resource_type || meta.delta_amount !== payload.delta_amount)
-      ) {
+      if (this.quotaLedgerRequests.get(ledgerKey) !== request) {
         throw new UniversalFoundationError(
           409,
           "CONFLICT",
@@ -2528,10 +2658,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
       recorded_at_utc: now,
     };
     this.quotaLedger.set(ledgerKey, result);
-    this.quotaLedgerMeta.set(ledgerKey, {
-      resource_type: payload.resource_type,
-      delta_amount: payload.delta_amount,
-    });
+    this.quotaLedgerRequests.set(ledgerKey, request);
     return result;
   }
 
@@ -2695,7 +2822,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     accountingEntityId: string,
     payload: CreateDeclarativeRulePayload
   ): Promise<DeclarativeRuleResponse> {
-    evalAstNode(payload.ast_expression, {});
+    validateNewRuleAst(payload.ast_expression);
     const key = `${accountingEntityId}:${payload.rule_code}`;
     const now = new Date().toISOString();
     const rule: DeclarativeRuleResponse = {
@@ -2734,6 +2861,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     const applicableRules = Array.from(this.rules.values()).filter(
       (r) => r.accounting_entity_id === accountingEntityId && r.target_event === targetEvent && r.is_enabled
     );
+    assertEvaluableRules(applicableRules, contextData);
     return applicableRules.map((rule) => ({
       rule_code: rule.rule_code,
       matched: evalAstNode(rule.ast_expression, contextData),
@@ -2984,9 +3112,12 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     if (!device || device.accounting_entity_id !== accountingEntityId) {
       throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
     }
+    if (device.status === "REVOKED" && status !== "REVOKED") {
+      throw new UniversalFoundationError(409, "CONFLICT", "Cannot reactivate a permanently REVOKED device.");
+    }
     (device as any).status = status;
     if (status === "REVOKED") {
-      (device as any).revoked_at_utc = new Date().toISOString();
+      (device as any).revoked_at_utc ??= new Date().toISOString();
       (device as any).revocation_reason = reason ?? "Admin revocation";
     } else if (status === "ACTIVE") {
       (device as any).revoked_at_utc = null;

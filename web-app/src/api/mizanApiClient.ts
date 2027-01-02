@@ -6416,14 +6416,12 @@ export type QuotaResourceType =
 export interface ReserveQuotaPayload {
   readonly resource_type: QuotaResourceType;
   readonly reserved_amount: string;
-  readonly idempotency_key: string;
   readonly ttl_seconds?: number;
 }
 
 export interface ConsumeQuotaPayload {
   readonly resource_type: QuotaResourceType;
   readonly delta_amount: string;
-  readonly idempotency_key: string;
   readonly reservation_id?: string;
   readonly reference_document_type?: string;
   readonly reference_document_id?: string;

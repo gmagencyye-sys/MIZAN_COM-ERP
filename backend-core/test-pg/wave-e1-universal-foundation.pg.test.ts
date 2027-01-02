@@ -361,7 +361,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
       body: JSON.stringify({
         resource_type: "JOURNAL_ENTRY",
         reserved_amount: "40",
-        idempotency_key: "pg-idem-quota-rsv-1",
         ttl_seconds: 120,
       }),
     });
@@ -379,7 +378,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
         resource_type: "JOURNAL_ENTRY",
         delta_amount: "40",
         reservation_id: rsv1Json.data.id,
-        idempotency_key: "pg-idem-quota-con-1",
       }),
     });
     assert.equal(con1Res.status, 200);
@@ -395,7 +393,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
       body: JSON.stringify({
         resource_type: "JOURNAL_ENTRY",
         reserved_amount: "15",
-        idempotency_key: "pg-idem-quota-rsv-2",
         ttl_seconds: 120,
       }),
     });
@@ -423,7 +420,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
       body: JSON.stringify({
         resource_type: "JOURNAL_ENTRY",
         reserved_amount: "999999999",
-        idempotency_key: "pg-idem-quota-over",
         ttl_seconds: 60,
       }),
     });
@@ -769,7 +765,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
     const replayBody = JSON.stringify({
       resource_type: "JOURNAL_ENTRY",
       delta_amount: "7",
-      idempotency_key: "pg-w0a-concurrent-1",
     });
     const replays = await Promise.all(
       [1, 2, 3, 4, 5].map(() =>

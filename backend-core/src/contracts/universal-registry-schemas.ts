@@ -224,7 +224,6 @@ export type QuotaResourceType = z.infer<typeof QuotaResourceTypeSchema>;
 export const ReserveQuotaPayloadSchema = z.strictObject({
   resource_type: QuotaResourceTypeSchema,
   reserved_amount: z.string().regex(/^[1-9]\d*$/), // BigInt string > 0
-  idempotency_key: z.string().min(8).max(128),
   ttl_seconds: z.number().int().min(10).max(86400).default(300),
 });
 export type ReserveQuotaPayload = z.infer<typeof ReserveQuotaPayloadSchema>;
@@ -232,7 +231,6 @@ export type ReserveQuotaPayload = z.infer<typeof ReserveQuotaPayloadSchema>;
 export const ConsumeQuotaPayloadSchema = z.strictObject({
   resource_type: QuotaResourceTypeSchema,
   delta_amount: z.string().regex(/^[1-9]\d*$/), // BigInt string > 0
-  idempotency_key: z.string().min(8).max(128),
   reservation_id: z.string().uuid().optional(),
   reference_document_type: z.string().max(64).optional(),
   reference_document_id: z.string().uuid().optional(),

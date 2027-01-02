@@ -170,12 +170,12 @@ test("Wave E1 MizanWebApiClient: wires all 24 live REST endpoints with Bearer, I
   await client.getQuotaStatus(TEST_AE_ID);
   await client.reserveQuota(
     TEST_AE_ID,
-    { resource_type: "JOURNAL_ENTRY", reserved_amount: "10", idempotency_key: "idem-q-rsv-1" },
+    { resource_type: "JOURNAL_ENTRY", reserved_amount: "10" },
     "idem-3"
   );
   await client.consumeQuota(
     TEST_AE_ID,
-    { resource_type: "JOURNAL_ENTRY", delta_amount: "10", reservation_id: TEST_RES_ID, idempotency_key: "idem-q-con-1" },
+    { resource_type: "JOURNAL_ENTRY", delta_amount: "10", reservation_id: TEST_RES_ID },
     "idem-4"
   );
   await client.releaseQuota(TEST_AE_ID, TEST_RES_ID, "idem-5");
