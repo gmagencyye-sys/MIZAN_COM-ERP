@@ -6307,6 +6307,32 @@ async function main() {
       [randomUUID(), wsId, aeId, staleInvitee, randomUUID().replaceAll("-", "").repeat(2), checkerId]
     );
 
+    const betaInvitee = "entity-b-invitee@example.com";
+    await adminExec.query(
+      `INSERT INTO public.workspace_invitations
+         (id, workspace_id, accounting_entity_id, invited_email, role_code, status, token_hash, invited_by_principal_id, expires_at)
+       VALUES ($1, $2, $3, $4, 'viewer', 'PENDING', $5, $6, now() + interval '7 days')`,
+      [randomUUID(), wsId, betaAeId, betaInvitee, randomUUID().replaceAll("-", "").repeat(2), checkerId]
+    );
+    const staleMemberName = "Stale Entity A Member";
+    const betaMemberName = "Entity B Only Member";
+    for (const [entityId, displayName, slug] of [
+      [aeId, staleMemberName, "e1beta_member_a"],
+      [betaAeId, betaMemberName, "e1beta_member_b"],
+    ]) {
+      const memberId = randomUUID();
+      await adminExec.query(
+        `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+         VALUES ($1, $2, $3, $4, $5, 'active')`,
+        [memberId, `fb-${slug}`, slug, displayName, `${slug}@example.com`]
+      );
+      await adminExec.query(
+        `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+         VALUES ($1, $2, 'viewer', 'active')`,
+        [entityId, memberId]
+      );
+    }
+
     // Service workers are blocked so that page.route sees every API request.
     const betaContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
     const betaPage = await betaContext.newPage();
@@ -6340,9 +6366,18 @@ async function main() {
           for (let i = 0; i < 100 && held.length < n; i += 1) await betaPage.waitForTimeout(100);
           assert.equal(held.length >= n, true, `expected ${n} held requests, saw ${held.length}`);
         },
-        async release() {
+        async release(failure = null) {
           const done = held.map((route) => betaPage.waitForResponse((r) => r.request() === route.request()));
-          for (const route of held) await route.continue();
+          for (const route of held) {
+            if (!failure) await route.continue();
+            else
+              await route.fulfill({
+                status: failure.status,
+                contentType: "application/json",
+                headers: { "access-control-allow-origin": viteOrigin },
+                body: JSON.stringify({ ok: false, error: { code: "INTERNAL_ERROR", message: failure.message } }),
+              });
+          }
           await Promise.all(done);
           await betaPage.waitForTimeout(1000);
           await betaPage.unroute("**/api/v1/entities/**", handler);
@@ -6360,27 +6395,72 @@ async function main() {
       await clickNavTestId(betaPage, navTabTestId);
     };
 
-    // Audit race: entity A's filtered response lands after the switch to B.
-    await betaSyncEntityA("nav-governance");
-    await betaPage.waitForSelector('[data-testid="audit-events-table"]');
-    const auditHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/audit-events`);
-    await betaPage.fill('[data-testid="audit-filter-entity-table"]', "e2e_offpage_marker");
-    await auditHold.waitFor(1);
-    await betaSwitchTo(betaAeId);
-    await auditHold.release();
-    assert.equal((await betaPage.locator("body").textContent()).includes("Offpage Actor"), false, "Stale audit rows of entity A must not appear in entity B");
+    // Audit race: entity A's filtered response (late 200, then late 500) lands after the switch to B.
+    const auditFilterInput = betaPage.locator('[data-testid="audit-filter-entity-table"]');
+    const assertCleanBetaAudit = async (label) => {
+      assert.equal(await auditFilterInput.inputValue(), "", `${label}: entity A's filter must be cleared`);
+      assert.equal(await betaPage.locator('[data-testid="audit-error"]').count(), 0, `${label}: no error of entity A`);
+      const bodyText = await betaPage.locator("body").textContent();
+      assert.equal(bodyText.includes("Stale A audit failure"), false, `${label}: entity A's failure text`);
+      assert.equal(bodyText.includes("Offpage Actor"), false, `${label}: entity A's rows`);
+      // B has no loaded audit rows, so there is nothing to export.
+      assert.equal(await betaPage.locator('[data-testid="audit-export-csv-btn"]').isDisabled(), true, `${label}: export`);
+    };
+    for (const lateFailure of [null, { status: 500, message: "Stale A audit failure" }]) {
+      await betaSyncEntityA("nav-governance");
+      await betaPage.waitForSelector('[data-testid="audit-events-table"]');
+      const auditHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/audit-events`);
+      await auditFilterInput.fill("e2e_offpage_marker");
+      await auditHold.waitFor(1);
+      await betaSwitchTo(betaAeId);
+      await auditHold.release(lateFailure);
+      await assertCleanBetaAudit(lateFailure ? "late 500" : "late 200");
+      await betaSwitchTo(aeId);
+    }
 
-    // Invitations race: entity A's list lands after the switch to B.
+    // Invitations race: entity A's invitations and members land after the switch to B.
+    const openTeamTab = () =>
+      betaPage.getByRole("button", { name: /^(دعوات الفريق والأعضاء|Team & Invitations)$/ }).click();
+    const holdTeamOfA = async () => {
+      await betaSyncEntityA("nav-onboarding");
+      await openTeamTab();
+      await betaPage.getByText(staleInvitee).waitFor();
+      await betaPage.getByText(staleMemberName).waitFor();
+      const hold = await holdRequests(
+        (u) => u.pathname === `/api/v1/entities/${aeId}/invitations` || u.pathname === `/api/v1/entities/${aeId}/members`
+      );
+      await betaPage.getByRole("button", { name: /^(تحديث|Refresh)$/ }).click();
+      await hold.waitFor(2);
+      await betaSwitchTo(betaAeId);
+      return hold;
+    };
+    const assertNoTeamOfA = async () => {
+      assert.equal(await betaPage.getByText(staleInvitee).count(), 0, "Stale invitations of entity A must not appear in entity B");
+      assert.equal(await betaPage.getByText(staleMemberName).count(), 0, "Stale members of entity A must not appear in entity B");
+    };
+
+    // Round 1: the view stays mounted while A's responses arrive.
+    const mountedHold = await holdTeamOfA();
+    await mountedHold.release();
+    await assertNoTeamOfA();
+
+    // Round 2: entity B's own team is on screen before A's responses arrive.
     await betaSwitchTo(aeId);
-    await betaSyncEntityA("nav-onboarding");
-    await betaPage.getByRole("button", { name: /^(دعوات الفريق والأعضاء|Team & Invitations)$/ }).click();
-    await betaPage.getByText(staleInvitee).waitFor();
-    const inviteHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/invitations`);
-    await betaPage.getByRole("button", { name: /^(تحديث|Refresh)$/ }).click();
-    await inviteHold.waitFor(1);
-    await betaSwitchTo(betaAeId);
-    await inviteHold.release();
-    assert.equal(await betaPage.getByText(staleInvitee).count(), 0, "Stale invitations of entity A must not appear in entity B");
+    const lateHold = await holdTeamOfA();
+    await openDeveloperDiagnostics(betaPage);
+    await Promise.all([
+      betaPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${betaAeId}/fiscal-periods`)),
+      betaPage.click('[data-testid="connect-refresh-btn"]'),
+    ]);
+    await betaPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
+    await clickNavTestId(betaPage, "nav-onboarding");
+    await openTeamTab();
+    await betaPage.getByText(betaInvitee).waitFor();
+    await betaPage.getByText(betaMemberName).waitFor();
+    await lateHold.release();
+    await assertNoTeamOfA();
+    assert.equal(await betaPage.getByText(betaInvitee).count(), 1, "Entity B's invitation must remain");
+    assert.equal(await betaPage.getByText(betaMemberName).count(), 1, "Entity B's member must remain");
     await betaContext.close();
     console.log("E1_BETA_ENTITY_SWITCH_BROWSER_E2E=PASS (switcher persists, stale audit and invitation responses ignored)");
 

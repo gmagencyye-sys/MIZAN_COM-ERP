@@ -626,6 +626,8 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
   ): Promise<T> {
     return runner.withTransaction(async (tx) => {
       await tx.query("SET LOCAL ROLE mizan_app");
+      // The 0033 quota policy evaluates date_trunc('month', now()) in the session zone.
+      await tx.query("SET LOCAL TimeZone = 'UTC'");
       if (opts.accountingEntityId) {
         await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [opts.accountingEntityId]);
       }
@@ -692,7 +694,8 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     }>(
       `SELECT plan_code, max_users, max_sites, max_monthly_journal_entries,
               max_storage_bytes::text, used_storage_bytes::text,
-              billing_cycle_start::text, billing_cycle_end::text
+              date_trunc('month', now() AT TIME ZONE 'UTC')::date::text AS billing_cycle_start,
+              (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month - 1 day')::date::text AS billing_cycle_end
        FROM public.entity_quotas
        WHERE accounting_entity_id = $1
        FOR UPDATE`,
@@ -2312,6 +2315,17 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
 // In-Memory Implementation (strictly for fast Node unit tests only)
 // =============================================================================
 
+/** First and last day of the current UTC month. */
+function currentUtcMonthCycle(): { billing_cycle_start: string; billing_cycle_end: string } {
+  const now = new Date();
+  const day = (month: number, date: number) =>
+    new Date(Date.UTC(now.getUTCFullYear(), month, date)).toISOString().slice(0, 10);
+  return {
+    billing_cycle_start: day(now.getUTCMonth(), 1),
+    billing_cycle_end: day(now.getUTCMonth() + 1, 0),
+  };
+}
+
 export class InMemoryUniversalFoundationPort implements UniversalFoundationPort {
   private readonly configEntries = new Map<string, ConfigurationEntryResponse>();
   private readonly moduleEntitlements = new Map<string, { status: "ENABLED" | "DISABLED" | "SUSPENDED"; updatedAt: string }>();
@@ -2695,8 +2709,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         SITE_SEAT: buildEntry("SITE_SEAT"),
         API_CALL: buildEntry("API_CALL"),
       },
-      billing_cycle_start: "2026-01-01",
-      billing_cycle_end: "2026-12-31",
+      ...currentUtcMonthCycle(),
     };
   }
 

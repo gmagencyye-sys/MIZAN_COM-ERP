@@ -161,6 +161,82 @@ describe("PR-E1-Beta — quotas, device revocation and AST numbers (live Postgre
     }
   });
 
+  it("quota transactions run in UTC, so the 0033 default-row policy holds in any session zone", async () => {
+    // A POSIX offset of up to a week pushes the session into the neighbouring month when now() is near a boundary.
+    const farOffset = new Date().getUTCDate() <= 15 ? "XXX+167" : "XXX-167";
+    for (const zone of ["America/Los_Angeles", "Asia/Aden", farOffset]) {
+      const seen: string[] = [];
+      const runner: PgSessionRunner = {
+        ...db.runner,
+        withTransaction: (fn) =>
+          db.runner.withTransaction(async (tx) => {
+            await tx.query(`SET LOCAL TimeZone = '${zone}'`);
+            return fn({
+              ...tx,
+              query: (async (sql: string, params?: unknown[]) => {
+                if (sql.includes("INSERT INTO public.entity_quotas")) {
+                  const tz = await tx.query<{ tz: string }>("SELECT current_setting('TIMEZONE') AS tz");
+                  seen.push(tz.rows[0]!.tz);
+                }
+                return tx.query(sql, params);
+              }) as typeof tx.query,
+            });
+          }),
+      };
+      const ae = await newEntity();
+      const res = await call(`entities/${ae}/quotas/status`, undefined, null, appFor(runner));
+      assert.equal(res.status, 200, zone);
+      assert.deepEqual(seen, ["UTC"], zone);
+    }
+  });
+
+  it("month boundary: session-zone date_trunc differs from UTC until the zone is set to UTC", async () => {
+    for (const [zone, ts] of [
+      ["America/Los_Angeles", "2026-03-01T02:00:00Z"],
+      ["Asia/Aden", "2026-03-31T22:30:00Z"],
+    ] as const) {
+      await db.runner.withTransaction(async (tx) => {
+        const same = async () =>
+          (
+            await tx.query<{ same: boolean }>(
+              `SELECT date_trunc('month', $1::timestamptz)
+                    = (date_trunc('month', $1::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS same`,
+              [ts]
+            )
+          ).rows[0]!.same;
+        await tx.query(`SET LOCAL TimeZone = '${zone}'`);
+        assert.equal(await same(), false, zone);
+        await tx.query("SET LOCAL TimeZone = 'UTC'");
+        assert.equal(await same(), true, zone);
+      });
+    }
+  });
+
+  it("an existing quota row from an earlier month reports the current UTC cycle", async () => {
+    const ae = await newEntity();
+    await db.adminExec.query(
+      `INSERT INTO public.entity_quotas (
+         accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
+         max_storage_bytes, used_storage_bytes, billing_cycle_start, billing_cycle_end
+       ) VALUES ($1, 'STANDARD', 10, 5, 10000, 1073741824, 0,
+         (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '2 months')::date,
+         (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 month - 1 day')::date)`,
+      [ae]
+    );
+    await seedLedger(ae, "5", PREV);
+    await seedLedger(ae, "7", CURR);
+    const res = await call(`entities/${ae}/quotas/status`);
+    assert.equal(res.status, 200);
+    const data = ((await res.json()) as any).data;
+    const utc = await db.adminExec.query<{ s: string; e: string }>(
+      `SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date::text AS s,
+              (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month - 1 day')::date::text AS e`
+    );
+    assert.equal(data.billing_cycle_start, utc.rows[0]!.s);
+    assert.equal(data.billing_cycle_end, utc.rows[0]!.e);
+    assert.equal(data.resources.JOURNAL_ENTRY.used, "7");
+  });
+
   it("consume after a month rollover satisfies the DB ledger guard (balance_after stays cumulative)", async () => {
     const ae = await newEntity();
     await seedLedger(ae, "5", PREV);
