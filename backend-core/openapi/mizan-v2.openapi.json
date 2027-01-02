@@ -3723,7 +3723,7 @@
     "/entities/{ae_id}/audit-events/export-csv": {
       "post": {
         "operationId": "recordAuditCsvExport",
-        "summary": "Record M55 Governance audit log CSV export event in append-only audit_logs",
+        "summary": "Record an authorized M55 audit log CSV export request in append-only audit_logs",
         "parameters": [
           {
             "name": "ae_id",
@@ -3744,7 +3744,9 @@
                 "properties": {
                   "row_count": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Client-reported row count; not verified by the server."
                   },
                   "filters": {
                     "type": "object",

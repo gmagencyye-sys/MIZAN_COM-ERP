@@ -213,13 +213,18 @@ export const App: React.FC = () => {
     setFxProposals([]);
     setFxRevaluations([]);
     setFiscalPeriodsDetail([]);
-    setMeWorkspaces(null);
-    setUnreadNotificationsCount(0);
     setPendingApprovalsCount(0);
     setResourceErrors({});
     setLastSyncMessage(null);
     setLastSyncedAtUtc(null);
     setGlobalSearchOpen(false);
+  }, []);
+
+  // Principal-scoped state survives an entity switch (the workspace switcher needs it);
+  // it is wiped only when the signed-in user or the API origin changes.
+  const clearPrincipalState = useCallback(() => {
+    setMeWorkspaces(null);
+    setUnreadNotificationsCount(0);
   }, []);
 
   useEffect(() => {
@@ -267,12 +272,13 @@ export const App: React.FC = () => {
           syncContextRef.current.generation++;
           volatileCacheRef.current.wipeAll();
           clearVolatileFinancialState();
+          clearPrincipalState();
           setTenantContext(createEmptyTenantContext());
         }
         return snapshot;
       });
     });
-  }, [clearVolatileFinancialState]);
+  }, [clearVolatileFinancialState, clearPrincipalState]);
 
   const apiClient = useMemo(
     () =>
@@ -298,6 +304,7 @@ export const App: React.FC = () => {
       syncContextRef.current.generation++;
       volatileCacheRef.current.wipeAll();
       clearVolatileFinancialState();
+      if (originChanged) clearPrincipalState();
       setTenantContext({
         ...createEmptyTenantContext(),
         accountingEntityId: next.tenantContext.accountingEntityId,
@@ -579,6 +586,7 @@ export const App: React.FC = () => {
     syncContextRef.current.generation++;
     volatileCacheRef.current.wipeAll();
     clearVolatileFinancialState();
+    clearPrincipalState();
     setTenantContext(createEmptyTenantContext());
     setAuthError(null);
     try {
@@ -1610,6 +1618,7 @@ export const App: React.FC = () => {
             />
           ) : (
             <TeamInvitationsView
+              key={tenantContext.accountingEntityId}
               locale={locale}
               dict={dict}
               isOnline={isOnline}

@@ -552,8 +552,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
       resource_type: reserveResource,
       reserved_amount: reserveAmount.trim(),
       ttl_seconds: Number.parseInt(reserveTtl, 10) || 300,
-      idempotency_key: idemKey,
-    });
+    }, idemKey);
     if (!res.ok || !res.data) {
       setFeedbackBanner({
         ok: false,
@@ -578,9 +577,8 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
     const res = await apiClient.consumeQuota(aeId, {
       resource_type: consumeResource,
       delta_amount: consumeAmount.trim(),
-      idempotency_key: idemKey,
       ...(consumeReservationId.trim() ? { reservation_id: consumeReservationId.trim() } : {}),
-    });
+    }, idemKey);
     if (!res.ok || !res.data) {
       setFeedbackBanner({
         ok: false,

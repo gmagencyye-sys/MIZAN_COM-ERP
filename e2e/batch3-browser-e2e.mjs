@@ -6278,6 +6278,192 @@ async function main() {
     await checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`).getByText(/Purged|محذوف نهائياً/).waitFor();
     console.log("M47_M49_BROWSER_E2E=PASS (site create/edit/hierarchy/main transfer, upload/archive/confirmed purge, reload+signInAndSync, negative RELEASE, zero GL variance)");
 
+    // PR-E1-Beta — entity switching through the real top-bar switcher (audit + invitations races).
+    const betaAeId = randomUUID();
+    const betaName = "Al-Mizan Beta Switch Entity";
+    await adminExec.query(
+      `INSERT INTO public.accounting_entities (
+         id, workspace_id, entity_type, display_name, setup_state, base_currency_code, entity_timezone,
+         created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+       ) VALUES ($1, $2, 'business', $3, 'configured', 'SAR', 'Asia/Riyadh', $4, 'Salma Batch3 Checker', $4, 'Salma Batch3 Checker')`,
+      [betaAeId, wsId, betaName, checkerId]
+    );
+    await adminExec.query(
+      `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+       VALUES ($1, $2, 'owner', 'active')`,
+      [betaAeId, checkerId]
+    );
+    // The switcher lists entities through the user's workspace membership.
+    await adminExec.query(
+      `INSERT INTO public.workspace_memberships (workspace_id, principal_id, role_code, membership_status)
+       VALUES ($1, $2, 'owner', 'active') ON CONFLICT (workspace_id, principal_id) DO NOTHING`,
+      [wsId, checkerId]
+    );
+    const staleInvitee = "stale-entity-a-invitee@example.com";
+    await adminExec.query(
+      `INSERT INTO public.workspace_invitations
+         (id, workspace_id, accounting_entity_id, invited_email, role_code, status, token_hash, invited_by_principal_id, expires_at)
+       VALUES ($1, $2, $3, $4, 'viewer', 'PENDING', $5, $6, now() + interval '7 days')`,
+      [randomUUID(), wsId, aeId, staleInvitee, randomUUID().replaceAll("-", "").repeat(2), checkerId]
+    );
+
+    const betaInvitee = "entity-b-invitee@example.com";
+    await adminExec.query(
+      `INSERT INTO public.workspace_invitations
+         (id, workspace_id, accounting_entity_id, invited_email, role_code, status, token_hash, invited_by_principal_id, expires_at)
+       VALUES ($1, $2, $3, $4, 'viewer', 'PENDING', $5, $6, now() + interval '7 days')`,
+      [randomUUID(), wsId, betaAeId, betaInvitee, randomUUID().replaceAll("-", "").repeat(2), checkerId]
+    );
+    const staleMemberName = "Stale Entity A Member";
+    const betaMemberName = "Entity B Only Member";
+    for (const [entityId, displayName, slug] of [
+      [aeId, staleMemberName, "e1beta_member_a"],
+      [betaAeId, betaMemberName, "e1beta_member_b"],
+    ]) {
+      const memberId = randomUUID();
+      await adminExec.query(
+        `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+         VALUES ($1, $2, $3, $4, $5, 'active')`,
+        [memberId, `fb-${slug}`, slug, displayName, `${slug}@example.com`]
+      );
+      await adminExec.query(
+        `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+         VALUES ($1, $2, 'viewer', 'active')`,
+        [entityId, memberId]
+      );
+    }
+
+    // Service workers are blocked so that page.route sees every API request.
+    const betaContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
+    const betaPage = await betaContext.newPage();
+    betaPage.on("pageerror", (err) => pageErrors.push(err.message));
+    await betaPage.goto(viteOrigin, { waitUntil: "networkidle" });
+    await signInAndSync(betaPage, checkerEmail);
+
+    const betaSwitcher = betaPage.locator('select[aria-label="تبديل المنشأة"], select[aria-label="Switch company"]');
+    const betaSwitchTo = async (entityId) => {
+      await betaSwitcher.selectOption(entityId);
+      await betaPage.waitForSelector(`[data-testid="topbar-context"][data-entity-id="${entityId}"]`);
+    };
+    await betaSwitcher.locator(`option[value="${betaAeId}"]`).waitFor({ state: "attached" });
+
+    // From here on workspaces cannot be re-fetched: the switcher must survive on the state it already has.
+    await betaPage.route("**/api/v1/me/workspaces", (route) => route.abort());
+    await betaSwitchTo(betaAeId);
+    await betaPage.waitForTimeout(1000);
+    assert.equal(await betaSwitcher.count(), 1, "Workspace switcher must remain after an entity switch without a reload");
+    await betaSwitchTo(aeId);
+
+    const holdRequests = async (matches) => {
+      const held = [];
+      const handler = async (route) => {
+        if (route.request().method() === "GET" && matches(new URL(route.request().url()))) held.push(route);
+        else await route.fallback();
+      };
+      await betaPage.route("**/api/v1/entities/**", handler);
+      return {
+        async waitFor(n) {
+          for (let i = 0; i < 100 && held.length < n; i += 1) await betaPage.waitForTimeout(100);
+          assert.equal(held.length >= n, true, `expected ${n} held requests, saw ${held.length}`);
+        },
+        async release(failure = null) {
+          const done = held.map((route) => betaPage.waitForResponse((r) => r.request() === route.request()));
+          for (const route of held) {
+            if (!failure) await route.continue();
+            else
+              await route.fulfill({
+                status: failure.status,
+                contentType: "application/json",
+                headers: { "access-control-allow-origin": viteOrigin },
+                body: JSON.stringify({ ok: false, error: { code: "INTERNAL_ERROR", message: failure.message } }),
+              });
+          }
+          await Promise.all(done);
+          await betaPage.waitForTimeout(1000);
+          await betaPage.unroute("**/api/v1/entities/**", handler);
+        },
+      };
+    };
+    // Syncing goes through settings; it restores entity A's permissions after a switch.
+    const betaSyncEntityA = async (navTabTestId) => {
+      await openDeveloperDiagnostics(betaPage);
+      await Promise.all([
+        betaPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
+        betaPage.click('[data-testid="connect-refresh-btn"]'),
+      ]);
+      await betaPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
+      await clickNavTestId(betaPage, navTabTestId);
+    };
+
+    // Audit race: entity A's filtered response (late 200, then late 500) lands after the switch to B.
+    const auditFilterInput = betaPage.locator('[data-testid="audit-filter-entity-table"]');
+    const assertCleanBetaAudit = async (label) => {
+      assert.equal(await auditFilterInput.inputValue(), "", `${label}: entity A's filter must be cleared`);
+      assert.equal(await betaPage.locator('[data-testid="audit-error"]').count(), 0, `${label}: no error of entity A`);
+      const bodyText = await betaPage.locator("body").textContent();
+      assert.equal(bodyText.includes("Stale A audit failure"), false, `${label}: entity A's failure text`);
+      assert.equal(bodyText.includes("Offpage Actor"), false, `${label}: entity A's rows`);
+      // B has no loaded audit rows, so there is nothing to export.
+      assert.equal(await betaPage.locator('[data-testid="audit-export-csv-btn"]').isDisabled(), true, `${label}: export`);
+    };
+    for (const lateFailure of [null, { status: 500, message: "Stale A audit failure" }]) {
+      await betaSyncEntityA("nav-governance");
+      await betaPage.waitForSelector('[data-testid="audit-events-table"]');
+      const auditHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/audit-events`);
+      await auditFilterInput.fill("e2e_offpage_marker");
+      await auditHold.waitFor(1);
+      await betaSwitchTo(betaAeId);
+      await auditHold.release(lateFailure);
+      await assertCleanBetaAudit(lateFailure ? "late 500" : "late 200");
+      await betaSwitchTo(aeId);
+    }
+
+    // Invitations race: entity A's invitations and members land after the switch to B.
+    const openTeamTab = () =>
+      betaPage.getByRole("button", { name: /^(دعوات الفريق والأعضاء|Team & Invitations)$/ }).click();
+    const holdTeamOfA = async () => {
+      await betaSyncEntityA("nav-onboarding");
+      await openTeamTab();
+      await betaPage.getByText(staleInvitee).waitFor();
+      await betaPage.getByText(staleMemberName).waitFor();
+      const hold = await holdRequests(
+        (u) => u.pathname === `/api/v1/entities/${aeId}/invitations` || u.pathname === `/api/v1/entities/${aeId}/members`
+      );
+      await betaPage.getByRole("button", { name: /^(تحديث|Refresh)$/ }).click();
+      await hold.waitFor(2);
+      await betaSwitchTo(betaAeId);
+      return hold;
+    };
+    const assertNoTeamOfA = async () => {
+      assert.equal(await betaPage.getByText(staleInvitee).count(), 0, "Stale invitations of entity A must not appear in entity B");
+      assert.equal(await betaPage.getByText(staleMemberName).count(), 0, "Stale members of entity A must not appear in entity B");
+    };
+
+    // Round 1: the view stays mounted while A's responses arrive.
+    const mountedHold = await holdTeamOfA();
+    await mountedHold.release();
+    await assertNoTeamOfA();
+
+    // Round 2: entity B's own team is on screen before A's responses arrive.
+    await betaSwitchTo(aeId);
+    const lateHold = await holdTeamOfA();
+    await openDeveloperDiagnostics(betaPage);
+    await Promise.all([
+      betaPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${betaAeId}/fiscal-periods`)),
+      betaPage.click('[data-testid="connect-refresh-btn"]'),
+    ]);
+    await betaPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
+    await clickNavTestId(betaPage, "nav-onboarding");
+    await openTeamTab();
+    await betaPage.getByText(betaInvitee).waitFor();
+    await betaPage.getByText(betaMemberName).waitFor();
+    await lateHold.release();
+    await assertNoTeamOfA();
+    assert.equal(await betaPage.getByText(betaInvitee).count(), 1, "Entity B's invitation must remain");
+    assert.equal(await betaPage.getByText(betaMemberName).count(), 1, "Entity B's member must remain");
+    await betaContext.close();
+    console.log("E1_BETA_ENTITY_SWITCH_BROWSER_E2E=PASS (switcher persists, stale audit and invitation responses ignored)");
+
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
     assert.ok(diagnosticLogs.length >= 7, "Expected structured internal diagnostics for 403/409 negative checks");

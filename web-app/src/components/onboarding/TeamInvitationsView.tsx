@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import type {
   MizanWebApiClient,
   EntityInvitationItem,
@@ -42,7 +42,21 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
   const [acceptToken, setAcceptToken] = useState("");
   const [accepting, setAccepting] = useState(false);
 
+  // Only the newest load for the current entity may write into the view.
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    setInvitations([]);
+    setMembers([]);
+    setError(null);
+    setMessage(null);
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [accountingEntityId]);
+
   const loadData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     if (!accountingEntityId || !isOnline || !canReadMembers) {
       setInvitations([]);
       setMembers([]);
@@ -56,6 +70,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
         apiClient.listInvitations(accountingEntityId),
         apiClient.listEntityMembers(accountingEntityId),
       ]);
+      if (seq !== loadSeqRef.current) return;
       if (invRes.ok && invRes.data) {
         setInvitations(
           Array.isArray(invRes.data)
@@ -75,9 +90,10 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
         );
       }
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load team data");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [accountingEntityId, apiClient, isOnline, canReadMembers]);
 

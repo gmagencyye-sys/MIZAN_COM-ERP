@@ -647,7 +647,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/audit-events/export-csv": {
         post: {
           operationId: "recordAuditCsvExport",
-          summary: "Record M55 Governance audit log CSV export event in append-only audit_logs",
+          summary: "Record an authorized M55 audit log CSV export request in append-only audit_logs",
           parameters: [aeIdParam],
           requestBody: {
             required: true,
@@ -656,7 +656,12 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
                 schema: {
                   type: "object",
                   properties: {
-                    row_count: { type: "integer", minimum: 0 },
+                    row_count: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                      description: "Client-reported row count; not verified by the server.",
+                    },
                     filters: {
                       type: "object",
                       additionalProperties: false,

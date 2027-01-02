@@ -1147,12 +1147,19 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     assertPermission(ctx.actor.role_code, "audit_event.export");
     assertPermission(ctx.actor.role_code, "export.csv");
 
-    const rawBody = await c.req.json().catch(() => ({}));
-    const bodyObj = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
-    const rawRowCount = bodyObj["row_count"];
-    const rowCount = typeof rawRowCount === "number" && Number.isFinite(rawRowCount)
-      ? Math.max(0, Math.floor(rawRowCount))
-      : 0;
+    // The event records an authorized export request; row_count is reported by the client.
+    const rawBody: unknown = await c.req.json().catch(() => null);
+    if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
+      throw new MizanApiError("VALIDATION_FAILED", "Audit export body must be a JSON object.");
+    }
+    const bodyObj = rawBody as Record<string, unknown>;
+    const rawRowCount = bodyObj["row_count"] === undefined ? 0 : bodyObj["row_count"];
+    if (typeof rawRowCount !== "number" || !Number.isSafeInteger(rawRowCount) || rawRowCount < 0) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid audit export row_count.", {
+        issues: [{ path: "row_count", message: "row_count must be a non-negative safe integer" }],
+      });
+    }
+    const rowCount = rawRowCount;
     const parsedFilters = auditFiltersSchema.safeParse(bodyObj["filters"] ?? {});
     if (!parsedFilters.success) {
       throw new MizanApiError("VALIDATION_FAILED", "Invalid audit export filters.", {

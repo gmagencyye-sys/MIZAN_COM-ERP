@@ -501,8 +501,8 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
       resource_type: "JOURNAL_ENTRY",
       reserved_amount: "100",
       ttl_seconds: 60,
-      idempotency_key: "idem-res-0001",
     },
+    "idem-rsv-direct-1",
     TEST_USER_OWNER_ID
   );
   assert.equal(res.reserved_amount, "100");
@@ -514,8 +514,8 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
       resource_type: "JOURNAL_ENTRY",
       delta_amount: "100",
       reservation_id: res.id,
-      idempotency_key: "idem-cons-0001",
     },
+    "idem-con-direct-1",
     TEST_USER_OWNER_ID
   );
   assert.equal(consumeRes.balance_after, "100");
@@ -528,8 +528,8 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
           resource_type: "JOURNAL_ENTRY",
           reserved_amount: "9999999999",
           ttl_seconds: 60,
-          idempotency_key: "idem-res-fail-001",
         },
+        "idem-rsv-direct-2",
         TEST_USER_OWNER_ID
       );
     },
@@ -791,7 +791,6 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     body: JSON.stringify({
       resource_type: "JOURNAL_ENTRY",
       reserved_amount: "25",
-      idempotency_key: "idem-http-rsv-001",
       ttl_seconds: 120,
     }),
   });
@@ -804,12 +803,11 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     headers: {
       Authorization: "Bearer valid-owner-token",
       "Content-Type": "application/json",
-      "Idempotency-Key": "idem-http-rsv-001-dup",
+      "Idempotency-Key": "idem-http-rsv-001",
     },
     body: JSON.stringify({
       resource_type: "JOURNAL_ENTRY",
       reserved_amount: "99",
-      idempotency_key: "idem-http-rsv-001",
       ttl_seconds: 120,
     }),
   });
@@ -836,7 +834,6 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     body: JSON.stringify({
       resource_type: "JOURNAL_ENTRY",
       reserved_amount: "9999999999",
-      idempotency_key: "idem-http-rsv-exceed",
       ttl_seconds: 60,
     }),
   });
@@ -1190,7 +1187,6 @@ test("Wave E1 — Security & Negative Hardening: AST Depth > 10, Prototype Pollu
     body: JSON.stringify({
       resource_type: "JOURNAL_ENTRY",
       delta_amount: "100000",
-      idempotency_key: "idem-consume-all-je",
     }),
   });
   assert.equal(consumeAll.status, 200);

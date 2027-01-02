@@ -352,7 +352,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
   app.post("/api/v1/entities/:aeId/quotas/reserve", async (c) => {
     const meta = buildMeta(c);
     const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
-    requireIdempotencyKeyHeader(c);
+    const idempotencyKey = requireIdempotencyKeyHeader(c);
 
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
@@ -370,7 +370,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
 
     const port = requireUniversalFoundationPort(persistence);
     try {
-      const res = await port.reserveQuota(aeId, payload, ctx.actor.user_id, toAuditCtx(ctx, meta));
+      const res = await port.reserveQuota(aeId, payload, idempotencyKey, ctx.actor.user_id, toAuditCtx(ctx, meta));
       return c.json({ ok: true, data: res, meta }, 201);
     } catch (err) {
       handleFoundationError(err);
@@ -380,7 +380,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
   app.post("/api/v1/entities/:aeId/quotas/consume", async (c) => {
     const meta = buildMeta(c);
     const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
-    requireIdempotencyKeyHeader(c);
+    const idempotencyKey = requireIdempotencyKeyHeader(c);
 
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
@@ -398,7 +398,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
 
     const port = requireUniversalFoundationPort(persistence);
     try {
-      const res = await port.consumeQuota(aeId, payload, ctx.actor.user_id, toAuditCtx(ctx, meta));
+      const res = await port.consumeQuota(aeId, payload, idempotencyKey, ctx.actor.user_id, toAuditCtx(ctx, meta));
       return c.json({ ok: true, data: res, meta }, 200);
     } catch (err) {
       handleFoundationError(err);
