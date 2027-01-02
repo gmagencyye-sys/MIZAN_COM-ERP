@@ -623,6 +623,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             aeIdParam,
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 100 } },
             { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+            { name: "action", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 120 } },
+            { name: "entity_table", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 120 } },
+            { name: "actor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 120 } },
+            {
+              name: "date_from",
+              in: "query",
+              required: false,
+              description: "ISO-8601 date (whole UTC day) or offset timestamp; date_from must not exceed date_to (422).",
+              schema: { anyOf: [{ type: "string", format: "date" }, { type: "string", format: "date-time" }] },
+            },
+            {
+              name: "date_to",
+              in: "query",
+              required: false,
+              description: "ISO-8601 date (whole UTC day) or offset timestamp; date_from must not exceed date_to (422).",
+              schema: { anyOf: [{ type: "string", format: "date" }, { type: "string", format: "date-time" }] },
+            },
           ],
           responses: { "200": { description: "Audit events page with total_count, limit, offset" }, ...standardErrorResponses },
         },
@@ -632,6 +649,30 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "recordAuditCsvExport",
           summary: "Record M55 Governance audit log CSV export event in append-only audit_logs",
           parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    row_count: { type: "integer", minimum: 0 },
+                    filters: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        action: { type: "string", maxLength: 120 },
+                        entity_table: { type: "string", maxLength: 120 },
+                        actor: { type: "string", maxLength: 120 },
+                        date_from: { type: "string" },
+                        date_to: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           responses: { "200": { description: "Audit CSV export event recorded" }, ...standardErrorResponses },
         },
       },

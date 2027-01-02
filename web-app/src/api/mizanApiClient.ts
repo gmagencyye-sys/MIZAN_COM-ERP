@@ -179,16 +179,18 @@ export interface SubledgerReconciliationReport {
   readonly rows: readonly SubledgerReconciliationRow[];
 }
 
+export interface RbacCatalogPermissionItem {
+  readonly key: string;
+  readonly resource: string;
+  readonly moduleCode: string;
+  readonly category: "core" | "media_identity";
+}
+
 export interface RbacCatalogResponse {
   readonly canonical_count: number;
-  readonly core_count: number;
-  readonly media_identity_count: number;
-  readonly permissions: readonly {
-    readonly key: string;
-    readonly resource: string;
-    readonly moduleCode: string;
-    readonly category: "core" | "media_identity";
-  }[];
+  readonly actor_role: string;
+  readonly actor_permissions: readonly string[];
+  readonly catalog: readonly RbacCatalogPermissionItem[];
 }
 
 export interface AuditEventRecord {
@@ -198,6 +200,20 @@ export interface AuditEventRecord {
   readonly target_id: string;
   readonly actor_user_id: string;
   readonly created_at: string;
+  readonly actor_name?: string;
+  readonly actor_role?: string;
+  readonly document_number?: string;
+  readonly summary?: string;
+  readonly request_id?: string;
+  readonly site_id?: string;
+}
+
+export interface AuditEventFilters {
+  readonly action?: string;
+  readonly entity_table?: string;
+  readonly actor?: string;
+  readonly date_from?: string;
+  readonly date_to?: string;
 }
 
 export interface RawAuditEventRecord {
@@ -211,6 +227,12 @@ export interface RawAuditEventRecord {
   readonly actor_user_id?: unknown;
   readonly created_at?: unknown;
   readonly created_at_utc?: unknown;
+  readonly actor_name?: unknown;
+  readonly actor_role?: unknown;
+  readonly document_number?: unknown;
+  readonly summary?: unknown;
+  readonly request_id?: unknown;
+  readonly site_id?: unknown;
 }
 
 function requireNonEmptyAuditField(value: unknown, fieldName: string, eventIdHint: string): string {
@@ -225,7 +247,13 @@ export function normalizeAuditEventRecord(raw: RawAuditEventRecord): AuditEventR
     throw new Error("INVALID_AUDIT_EVENT_RECORD: audit event row must be an object");
   }
   const idHint = typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : "<unknown>";
+  const details: Record<string, string> = {};
+  for (const key of ["actor_name", "actor_role", "document_number", "summary", "request_id", "site_id"] as const) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim().length > 0) details[key] = value;
+  }
   return {
+    ...details,
     id: requireNonEmptyAuditField(raw.id, "id", idHint),
     action_type: requireNonEmptyAuditField(raw.action_type ?? raw.action, "action_type/action", idHint),
     target_table: requireNonEmptyAuditField(raw.target_table ?? raw.entity_table, "target_table/entity_table", idHint),
@@ -1643,7 +1671,12 @@ export class MizanWebApiClient {
     );
   }
 
-  async getAuditEvents(aeId: string, limit = 100, offset = 0): Promise<
+  async getAuditEvents(
+    aeId: string,
+    limit = 100,
+    offset = 0,
+    filters?: AuditEventFilters
+  ): Promise<
     ApiHttpResult<{
       accounting_entity_id?: string;
       events: AuditEventRecord[];
@@ -1652,6 +1685,15 @@ export class MizanWebApiClient {
       offset?: number;
     }>
   > {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (filters?.action) params.set("action", filters.action);
+    if (filters?.entity_table) params.set("entity_table", filters.entity_table);
+    if (filters?.actor) params.set("actor", filters.actor);
+    if (filters?.date_from) params.set("date_from", filters.date_from);
+    if (filters?.date_to) params.set("date_to", filters.date_to);
     const res = await this.requestJson<{
       accounting_entity_id?: string;
       events?: RawAuditEventRecord[];
@@ -1660,7 +1702,7 @@ export class MizanWebApiClient {
       offset?: number;
     }>(
       "GET",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`
+      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events?${params.toString()}`
     );
     if (!res.ok || !res.data) {
       return res as ApiHttpResult<{
@@ -1699,7 +1741,7 @@ export class MizanWebApiClient {
 
   recordAuditCsvExport(
     aeId: string,
-    payload: { row_count: number; action_filter?: string }
+    payload: { row_count: number; filters?: AuditEventFilters }
   ) {
     return this.requestJson<{ recorded: boolean }>(
       "POST",
@@ -3301,10 +3343,9 @@ export class MizanWebApiClient {
     payload: {
       readonly invited_email: string;
       readonly role_code: "owner" | "admin" | "accountant" | "operator" | "viewer";
-      readonly custom_message?: string;
     }
   ) {
-    return this.requestJson<EntityInvitationItem>(
+    return this.requestJson<EntityInvitationItem & { readonly invite_token?: string }>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`,
       { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
@@ -3312,7 +3353,7 @@ export class MizanWebApiClient {
   }
 
   listInvitations(aeId: string) {
-    return this.requestJson<readonly EntityInvitationItem[]>(
+    return this.requestJson<{ readonly invitations: readonly EntityInvitationItem[] } | readonly EntityInvitationItem[]>(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`
     );
@@ -3326,7 +3367,7 @@ export class MizanWebApiClient {
     );
   }
 
-  acceptInvitation(payload: { readonly invitation_token?: string; readonly invitation_id?: string }) {
+  acceptInvitation(payload: { readonly invite_token: string }) {
     return this.requestJson<{ readonly accepted: boolean; readonly membership_id: string }>(
       "POST",
       "/api/v1/invitations/accept",
@@ -3335,7 +3376,7 @@ export class MizanWebApiClient {
   }
 
   listEntityMembers(aeId: string) {
-    return this.requestJson<readonly EntityMemberItem[]>(
+    return this.requestJson<{ readonly members: readonly EntityMemberItem[] } | readonly EntityMemberItem[]>(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/members`
     );

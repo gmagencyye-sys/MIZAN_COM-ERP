@@ -10,6 +10,7 @@ import {
   BackendNotConfiguredError,
   UntrustedOriginError,
   MizanWebApiClient,
+  type AuditEventFilters,
   type AuditEventRecord,
   type Batch3DepreciationRun,
   type Batch3ExchangeRate,
@@ -142,6 +143,13 @@ export const App: React.FC = () => {
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [auditTotalCount, setAuditTotalCount] = useState<number>(0);
   const [auditOffset, setAuditOffset] = useState<number>(0);
+  const [auditFilters, setAuditFilters] = useState<AuditEventFilters>({});
+  const auditFiltersRef = useRef<AuditEventFilters>({});
+  const [auditResultFilters, setAuditResultFilters] = useState<AuditEventFilters>({});
+  const [auditPending, setAuditPending] = useState(false);
+  const auditRequestSeqRef = useRef(0);
+  // Bumped whenever entity/session data is wiped; in-flight audit work from before must not apply.
+  const auditContextRef = useRef(0);
   const auditPageLimit = 25;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
@@ -187,6 +195,12 @@ export const App: React.FC = () => {
     setAuditEvents([]);
     setAuditTotalCount(0);
     setAuditOffset(0);
+    setAuditFilters({});
+    auditFiltersRef.current = {};
+    setAuditResultFilters({});
+    setAuditPending(false);
+    auditRequestSeqRef.current += 1;
+    auditContextRef.current += 1;
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
     setTreasuryData(EMPTY_TREASURY_BUNDLE);
@@ -411,6 +425,8 @@ export const App: React.FC = () => {
     const ws = meWorkspaces?.workspaces.find((w) => w.workspace_id === workspaceId);
     const ent = ws?.entities.find((e) => e.accounting_entity_id === entityId);
     if (ent) {
+      syncContextRef.current.abortController?.abort();
+      syncContextRef.current.generation++;
       clearVolatileFinancialState();
       setTenantContext({
         ...createEmptyTenantContext(),
@@ -646,6 +662,8 @@ export const App: React.FC = () => {
         actorPermissions: ctxData.actor.permissions,
       });
 
+      const syncedAuditFilters = auditFiltersRef.current;
+      const syncedAuditSeq = auditRequestSeqRef.current;
       const [
         tbRes,
         recRes,
@@ -690,7 +708,7 @@ export const App: React.FC = () => {
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
         apiClient.getRbacCatalog(aeId),
-        apiClient.getAuditEvents(aeId, auditPageLimit),
+        apiClient.getAuditEvents(aeId, auditPageLimit, 0, syncedAuditFilters),
         apiClient.listCustomers(aeId, true),
         apiClient.listUoms(aeId),
         apiClient.listItems(aeId, true),
@@ -742,7 +760,9 @@ export const App: React.FC = () => {
         volatileCacheRef.current.set(aeId, "rbac_catalog", rbacRes.data);
         setRbacCatalog(rbacRes.data);
       }
-      if (auditRes.ok && auditRes.data) {
+      // A filter request started during this sync owns the audit state; do not overwrite it.
+      if (auditRes.ok && auditRes.data && auditRequestSeqRef.current === syncedAuditSeq) {
+        setAuditResultFilters(syncedAuditFilters);
         volatileCacheRef.current.set(aeId, "audit_events", auditRes.data.events);
         setAuditEvents(auditRes.data.events);
         setAuditTotalCount(auditRes.data.total_count ?? auditRes.data.events.length);
@@ -842,13 +862,20 @@ export const App: React.FC = () => {
   }, [apiBaseUrl, apiClient, authSession.uid, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
 
   const handleAuditPageChange = useCallback(
-    async (nextOffset: number) => {
+    async (nextOffset: number, filters?: AuditEventFilters) => {
       const aeId = tenantContext.accountingEntityId.trim();
       if (!aeId || !isOnline) return;
       const expectedGen = syncContextRef.current.generation;
       const expectedAeId = aeId;
+      const nextFilters = filters ?? {};
+      auditFiltersRef.current = nextFilters;
+      setAuditFilters(nextFilters);
+      // Only the newest request may write: typing fires one request per keystroke.
+      const requestSeq = ++auditRequestSeqRef.current;
+      setAuditPending(true);
       try {
-        const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset);
+        const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset, filters);
+        if (requestSeq !== auditRequestSeqRef.current) return;
         if (
           syncContextRef.current.generation !== expectedGen ||
           syncContextRef.current.accountingEntityId !== expectedAeId
@@ -856,12 +883,35 @@ export const App: React.FC = () => {
           return;
         }
         if (res.ok && res.data) {
+          setResourceErrors((prev) => {
+            const next = { ...prev };
+            delete next.audit;
+            return next;
+          });
           setAuditEvents(res.data.events);
           setAuditTotalCount(res.data.total_count ?? res.data.events.length);
           setAuditOffset(nextOffset);
+          setAuditResultFilters(nextFilters);
+        } else {
+          setResourceErrors((prev) => ({
+            ...prev,
+            audit: res.errorMessage ?? `Failed to load audit events (HTTP ${res.status})`,
+          }));
         }
-      } catch {
-        // Keep current page intact on transient failure
+      } catch (err) {
+        if (
+          requestSeq !== auditRequestSeqRef.current ||
+          syncContextRef.current.generation !== expectedGen ||
+          syncContextRef.current.accountingEntityId !== expectedAeId
+        ) {
+          return;
+        }
+        setResourceErrors((prev) => ({
+          ...prev,
+          audit: err instanceof Error ? err.message : "Failed to load audit events",
+        }));
+      } finally {
+        if (requestSeq === auditRequestSeqRef.current) setAuditPending(false);
       }
     },
     [apiClient, auditPageLimit, isOnline, tenantContext.accountingEntityId]
@@ -1284,6 +1334,7 @@ export const App: React.FC = () => {
 
           {governanceSubTab === "rbac" ? (
             <GovernanceRbacView
+              key={tenantContext.accountingEntityId}
               locale={locale}
               dict={dict}
               rbacCatalog={rbacCatalog}
@@ -1291,22 +1342,44 @@ export const App: React.FC = () => {
               auditTotalCount={auditTotalCount}
               auditLimit={auditPageLimit}
               auditOffset={auditOffset}
+              auditFilters={auditFilters}
+              auditResultFilters={auditResultFilters}
+              auditPending={auditPending}
               isLoading={isSyncing}
               loadError={resourceErrors.audit ?? null}
               hasContext={Boolean(tenantContext.accountingEntityId.trim())}
               onRetryAudit={() => {
                 void handleSyncFromBackend();
               }}
-              onAuditPageChange={(nextOffset) => {
-                void handleAuditPageChange(nextOffset);
+              onAuditPageChange={(nextOffset, filters) => {
+                void handleAuditPageChange(nextOffset, filters);
               }}
-              onExportAuditCsv={({ rowCount, actionFilter }) => {
+              onExportAuditCsv={async ({ rowCount, filters }) => {
                 const aeId = tenantContext.accountingEntityId.trim();
-                if (!aeId) return;
-                void apiClient.recordAuditCsvExport(aeId, {
-                  row_count: rowCount,
-                  ...(actionFilter ? { action_filter: actionFilter } : {}),
-                });
+                if (!aeId) return false;
+                const contextAtStart = auditContextRef.current;
+                try {
+                  const res = await apiClient.recordAuditCsvExport(aeId, {
+                    row_count: rowCount,
+                    filters,
+                  });
+                  if (auditContextRef.current !== contextAtStart) return false;
+                  if (!res.ok) {
+                    setResourceErrors((prev) => ({
+                      ...prev,
+                      audit: res.errorMessage ?? `Audit CSV export forbidden (HTTP ${res.status})`,
+                    }));
+                    return false;
+                  }
+                  return true;
+                } catch (err) {
+                  if (auditContextRef.current !== contextAtStart) return false;
+                  setResourceErrors((prev) => ({
+                    ...prev,
+                    audit: err instanceof Error ? err.message : "Audit CSV export failed",
+                  }));
+                  return false;
+                }
               }}
             />
           ) : governanceSubTab === "approvals" ? (

@@ -1,6 +1,7 @@
 import { runWithIdentity } from "../security/identity-context.js";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { Context } from "hono";
 import { AccountingConstraintError, MoneyOverflowError } from "../accounting/money-engine.js";
 import {
@@ -141,6 +142,8 @@ export interface MizanBackendDeps {
   readonly onInternalErrorDiagnostic?: (entry: InternalErrorDiagnosticLog) => void;
   /** Read gate used by idempotency recovery; defaults to hasPermission. Injected by tests only. */
   readonly recoveryPermissionPredicate?: PermissionPredicate;
+  /** Gate for WORKSPACE-scoped configuration writes; defaults to hasPermission. Injected by tests only. */
+  readonly workspaceScopePermissionPredicate?: PermissionPredicate;
 }
 
 const REQUEST_META_CACHE = new WeakMap<Context, ResponseMeta>();
@@ -178,6 +181,35 @@ function requireIdempotencyKeyHeader(c: Context): string {
   }
   return key;
 }
+
+// Date.parse stops at milliseconds; PostgreSQL keeps microseconds, so compare the fraction too.
+function isoInstantNanos(value: string): bigint {
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? "";
+  const wholeSecondMs = Date.parse(value.replace(/\.\d+/, ""));
+  return BigInt(wholeSecondMs) * 1_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
+}
+
+// Strict ISO only: a calendar date or an offset timestamp. A date-only bound covers the whole UTC day.
+const auditDateBound = (field: string, dayTime: string) =>
+  z
+    .union([z.iso.date(), z.iso.datetime({ offset: true })], {
+      error: `${field} must be a valid ISO date or timestamp.`,
+    })
+    .transform((v) => (v.length === 10 ? `${v}T${dayTime}Z` : v))
+    .optional();
+
+const auditFiltersSchema = z
+  .strictObject({
+    action: z.string().trim().min(1).max(120).optional(),
+    entity_table: z.string().trim().min(1).max(120).optional(),
+    actor: z.string().trim().min(1).max(120).optional(),
+    date_from: auditDateBound("date_from", "00:00:00.000000"),
+    date_to: auditDateBound("date_to", "23:59:59.999999"),
+  })
+  .refine(
+    (q) => !q.date_from || !q.date_to || isoInstantNanos(q.date_from) <= isoInstantNanos(q.date_to),
+    { message: "date_from must be less than or equal to date_to." }
+  );
 
 export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
   const isStrictProduction =
@@ -1047,17 +1079,43 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
     assertPermission(ctx.actor.role_code, "audit_event.read");
 
+    const rawQuery: Record<string, string | undefined> = {
+      action: c.req.query("action") || undefined,
+      entity_table: c.req.query("entity_table") || undefined,
+      actor: c.req.query("actor") || undefined,
+      date_from: c.req.query("date_from") || undefined,
+      date_to: c.req.query("date_to") || undefined,
+    };
+    const parsedQuery = auditFiltersSchema.safeParse(rawQuery);
+    if (!parsedQuery.success) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid audit-events query parameters.", {
+        issues: parsedQuery.error.issues.map((i) => ({
+          path: i.path.join("."),
+          message: i.message,
+        })),
+      });
+    }
+    const q = parsedQuery.data;
+
     if (!persistence.listAuditEvents) {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");
     }
+    const filterParams = {
+      accountingEntityId: aeId,
+      ...(q.action !== undefined ? { action: q.action } : {}),
+      ...(q.entity_table !== undefined ? { entityTable: q.entity_table } : {}),
+      ...(q.actor !== undefined ? { actor: q.actor } : {}),
+      ...(q.date_from !== undefined ? { dateFrom: q.date_from } : {}),
+      ...(q.date_to !== undefined ? { dateTo: q.date_to } : {}),
+    };
     const [events, totalCount] = await Promise.all([
       persistence.listAuditEvents({
-        accountingEntityId: aeId,
+        ...filterParams,
         limit: safeLimit,
         offset: safeOffset,
       }),
       persistence.countAuditEvents
-        ? persistence.countAuditEvents({ accountingEntityId: aeId })
+        ? persistence.countAuditEvents(filterParams)
         : Promise.resolve(0),
     ]);
     return c.json(
@@ -1086,6 +1144,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       membershipStore: deps.membershipStore,
     });
     assertPermission(ctx.actor.role_code, "audit_event.read");
+    assertPermission(ctx.actor.role_code, "audit_event.export");
     assertPermission(ctx.actor.role_code, "export.csv");
 
     const rawBody = await c.req.json().catch(() => ({}));
@@ -1094,8 +1153,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     const rowCount = typeof rawRowCount === "number" && Number.isFinite(rawRowCount)
       ? Math.max(0, Math.floor(rawRowCount))
       : 0;
-    const rawActionFilter = bodyObj["action_filter"];
-    const actionFilter = typeof rawActionFilter === "string" ? rawActionFilter.trim().slice(0, 80) : undefined;
+    const parsedFilters = auditFiltersSchema.safeParse(bodyObj["filters"] ?? {});
+    if (!parsedFilters.success) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid audit export filters.", {
+        issues: parsedFilters.error.issues.map((i) => ({
+          path: ["filters", ...i.path].join("."),
+          message: i.message,
+        })),
+      });
+    }
 
     if (!persistence.recordAuditCsvExport) {
       throw new MizanApiError(
@@ -1109,7 +1175,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       actorName: ctx.actor.display_name || ctx.actor.username || ctx.actor.user_id,
       actorRole: ctx.actor.role_code,
       rowCount,
-      actionFilter,
+      filters: parsedFilters.data,
       requestId: meta.request_id,
     });
     return c.json({ ok: true, data: { recorded: true }, meta }, 200);
@@ -1303,6 +1369,9 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     clock,
     buildMeta,
     requireIdempotencyKeyHeader,
+    ...(deps.workspaceScopePermissionPredicate
+      ? { workspaceScopePermissionPredicate: deps.workspaceScopePermissionPredicate }
+      : {}),
   });
 
   // --- Wave E2 Completion: M03 Named Journals & M06 Unified Parties ---

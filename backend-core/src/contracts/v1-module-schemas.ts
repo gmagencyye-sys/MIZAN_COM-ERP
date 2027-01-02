@@ -118,7 +118,7 @@ export const V1_0_THIRTY_THREE_MODULES: readonly V1ModuleDescriptor[] = Object.f
   { code: "M55", priority: "P0", nameEn: "Audit & Compliance Log", nameAr: "سجل التدقيق والامتثال", canonicalPath: "/audit-events", requiredReadPermission: "audit_event.read" },
   // P1 (6)
   { code: "M45", priority: "P1", nameEn: "Maker-Checker Approvals", nameAr: "الاعتمادات والموافقات", canonicalPath: "/approvals", requiredReadPermission: "approval.read" },
-  { code: "M48", priority: "P1", nameEn: "Roles & 187 Permissions", nameAr: "الأدوار والصلاحيات (187)", canonicalPath: "/rbac/catalog", requiredReadPermission: "role.read" },
+  { code: "M48", priority: "P1", nameEn: "Roles & Permissions", nameAr: "الأدوار والصلاحيات", canonicalPath: "/rbac/catalog", requiredReadPermission: "role.read" },
   { code: "M52", priority: "P1", nameEn: "Core Financial Reports & Reconciliation", nameAr: "التقارير المالية والمطابقة", canonicalPath: "/reports/trial-balance", requiredReadPermission: "report.financial.read" },
   { code: "M56", priority: "P1", nameEn: "Encrypted Backup & Restore", nameAr: "النسخ الاحتياطي والاستعادة", canonicalPath: "/backup-jobs", requiredReadPermission: "export.backup.export" },
   { code: "M57", priority: "P1", nameEn: "Idempotency & Sync Contracts", nameAr: "عقود منع التكرار والمزامنة", canonicalPath: "/idempotency", requiredReadPermission: "entity.read" },
