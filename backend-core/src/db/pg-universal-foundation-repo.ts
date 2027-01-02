@@ -644,6 +644,17 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     });
   }
 
+  const RESERVATION_ELAPSED = Symbol("reservation-elapsed");
+
+  /** An inactive membership leaves the signed context without this entity (0034). */
+  async function assertActiveDeviceMembership(tx: SqlExecutor, accountingEntityId: string): Promise<void> {
+    await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [accountingEntityId]);
+    const res = await tx.query<{ ae: string | null }>("SELECT public.fn_current_ae_id()::text AS ae");
+    if (res.rows[0]?.ae !== accountingEntityId) {
+      throw new UniversalFoundationError(403, "FORBIDDEN", "No active membership in the device's accounting entity.");
+    }
+  }
+
   async function withQuotaGuard<T>(write: () => Promise<T>): Promise<T> {
     try {
       return await write();
@@ -658,16 +669,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
   async function ensureAndLockEntityQuotaRow(
     tx: SqlExecutor,
     accountingEntityId: string
-  ): Promise<{
-    plan_code: string;
-    max_users: number;
-    max_sites: number;
-    max_monthly_journal_entries: number;
-    max_storage_bytes: string;
-    used_storage_bytes: string;
-    billing_cycle_start: string;
-    billing_cycle_end: string;
-  }> {
+  ): Promise<void> {
     await tx.query(
       `INSERT INTO public.entity_quotas (
          accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
@@ -682,6 +684,15 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       [accountingEntityId]
     );
 
+    // Serializes reserve/consume per entity.
+    await tx.query("SELECT 1 FROM public.entity_quotas WHERE accounting_entity_id = $1 FOR UPDATE", [accountingEntityId]);
+  }
+
+  async function computeQuotaStatusInTx(
+    tx: SqlExecutor,
+    accountingEntityId: string
+  ): Promise<QuotaUsageStatusResponse> {
+    // Read-only: a missing row reports the STANDARD defaults that the first write will insert.
     const rowRes = await tx.query<{
       plan_code: string;
       max_users: number;
@@ -692,37 +703,19 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       billing_cycle_start: string;
       billing_cycle_end: string;
     }>(
-      `SELECT plan_code, max_users, max_sites, max_monthly_journal_entries,
-              max_storage_bytes::text, used_storage_bytes::text,
+      `SELECT COALESCE(q.plan_code, 'STANDARD') AS plan_code,
+              COALESCE(q.max_users, 10) AS max_users,
+              COALESCE(q.max_sites, 5) AS max_sites,
+              COALESCE(q.max_monthly_journal_entries, 10000) AS max_monthly_journal_entries,
+              COALESCE(q.max_storage_bytes, 1073741824)::text AS max_storage_bytes,
+              COALESCE(q.used_storage_bytes, 0)::text AS used_storage_bytes,
               date_trunc('month', now() AT TIME ZONE 'UTC')::date::text AS billing_cycle_start,
               (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month - 1 day')::date::text AS billing_cycle_end
-       FROM public.entity_quotas
-       WHERE accounting_entity_id = $1
-       FOR UPDATE`,
+       FROM (SELECT $1::uuid AS ae) e
+       LEFT JOIN public.entity_quotas q ON q.accounting_entity_id = e.ae`,
       [accountingEntityId]
     );
-    const q = rowRes.rows[0];
-    if (!q) {
-      throw new UniversalFoundationError(404, "NOT_FOUND", "Accounting entity quota record not found.");
-    }
-    return q;
-  }
-
-  async function computeQuotaStatusInTx(
-    tx: SqlExecutor,
-    accountingEntityId: string
-  ): Promise<QuotaUsageStatusResponse> {
-    const q = await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
-
-    // Expire elapsed ACTIVE reservations first
-    await tx.query(
-      `UPDATE public.quota_reservations
-       SET status = 'EXPIRED'
-       WHERE accounting_entity_id = $1
-         AND status = 'ACTIVE'
-         AND expires_at_utc <= now()`,
-      [accountingEntityId]
-    );
+    const q = rowRes.rows[0]!;
 
     // Optional API_CALL override from configuration_entries
     const apiCfgRes = await tx.query<{ config_value: unknown }>(
@@ -732,6 +725,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
          AND scope_type = 'ACCOUNTING_ENTITY'
          AND config_namespace = 'quotas'
          AND config_key = 'max_monthly_api_calls'
+         AND effective_from_utc <= now()
        LIMIT 1`,
       [accountingEntityId]
     );
@@ -1332,7 +1326,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     },
 
     async consumeQuota(accountingEntityId, payload, idempotencyKey, actorPrincipalId, auditCtx) {
-      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+      const outcome = await withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
         await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
         const existingRes = await tx.query<{
           resource_type: QuotaResourceType;
@@ -1392,9 +1386,9 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             resource_type: QuotaResourceType;
             reserved_amount: string;
             status: string;
-            expires_at_utc: unknown;
+            elapsed: boolean;
           }>(
-            `SELECT id, resource_type, reserved_amount::text, status, expires_at_utc
+            `SELECT id, resource_type, reserved_amount::text, status, expires_at_utc <= clock_timestamp() AS elapsed
              FROM public.quota_reservations
              WHERE id = $1 AND accounting_entity_id = $2
              FOR UPDATE`,
@@ -1410,9 +1404,9 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           if (rsv.status !== "ACTIVE") {
             throw new UniversalFoundationError(409, "CONFLICT", `Quota reservation is already ${rsv.status}.`);
           }
-          if (new Date(toIsoString(rsv.expires_at_utc)) <= new Date()) {
+          if (rsv.elapsed) {
             await tx.query(`UPDATE public.quota_reservations SET status = 'EXPIRED' WHERE id = $1`, [rsv.id]);
-            throw new UniversalFoundationError(409, "CONFLICT", "Quota reservation has expired.");
+            return RESERVATION_ELAPSED; // throwing here would roll the EXPIRED update back
           }
           const reservedAmt = BigInt(rsv.reserved_amount);
           if (deltaBigInt > reservedAmt + BigInt(resInfo.available)) {
@@ -1497,12 +1491,16 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           recorded_at_utc: toIsoString(row.recorded_at_utc),
         };
       });
+      if (outcome === RESERVATION_ELAPSED) {
+        throw new UniversalFoundationError(409, "CONFLICT", "Quota reservation has expired.");
+      }
+      return outcome;
     },
 
     async releaseQuota(accountingEntityId, reservationId, actorPrincipalId, auditCtx) {
-      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
-        const res = await tx.query<{ id: string; status: string; resource_type: string; reserved_amount: string }>(
-          `SELECT id, status, resource_type, reserved_amount::text
+      const outcome = await withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const res = await tx.query<{ id: string; status: string; resource_type: string; reserved_amount: string; elapsed: boolean }>(
+          `SELECT id, status, resource_type, reserved_amount::text, expires_at_utc <= clock_timestamp() AS elapsed
            FROM public.quota_reservations
            WHERE id = $1 AND accounting_entity_id = $2
            FOR UPDATE`,
@@ -1512,8 +1510,15 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
         if (!rsv) {
           throw new UniversalFoundationError(404, "NOT_FOUND", "Reservation not found");
         }
+        if (rsv.status === "RELEASED") {
+          return { released: true }; // replay: no second write or audit event
+        }
         if (rsv.status !== "ACTIVE") {
           throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${rsv.status}`);
+        }
+        if (rsv.elapsed) {
+          await tx.query(`UPDATE public.quota_reservations SET status = 'EXPIRED' WHERE id = $1`, [reservationId]);
+          return RESERVATION_ELAPSED;
         }
         await tx.query(
           `UPDATE public.quota_reservations
@@ -1533,6 +1538,10 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
         });
         return { released: true };
       });
+      if (outcome === RESERVATION_ELAPSED) {
+        throw new UniversalFoundationError(409, "CONFLICT", "Reservation is already EXPIRED");
+      }
+      return outcome;
     },
 
     async getQuotaStatus(accountingEntityId) {
@@ -2075,7 +2084,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not enrolled or active");
         }
 
-        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [device.accounting_entity_id]);
+        await assertActiveDeviceMembership(tx, device.accounting_entity_id);
 
         const nonce = randomBytes(32).toString("hex");
         const clientTs = clientTimestampIso ?? new Date().toISOString();
@@ -2125,7 +2134,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not active");
         }
 
-        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [device.accounting_entity_id]);
+        await assertActiveDeviceMembership(tx, device.accounting_entity_id);
 
         const chRes = await tx.query<{
           id: string;
@@ -2339,7 +2348,9 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
   private readonly devices = new Map<string, RegisteredDeviceResponse & { public_key_spki_base64: string }>();
   private readonly challenges = new Map<string, { nonce: string; device_id: string; expires_at: Date; consumed: boolean }>();
 
-  constructor() {
+  constructor(
+    private readonly opts: { readonly isActiveMember?: (accountingEntityId: string, userUid: string) => boolean } = {}
+  ) {
     this.configEntries.set("platform:accounting:default_coa_mode", {
       id: "00000000-0000-4000-8000-000000000001",
       scope_type: "PLATFORM",
@@ -2637,6 +2648,10 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
       if (res.status !== "ACTIVE") {
         throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${res.status}`);
       }
+      if (new Date(res.expires_at_utc) <= new Date()) {
+        (res as any).status = "EXPIRED";
+        throw new UniversalFoundationError(409, "CONFLICT", "Quota reservation has expired.");
+      }
       (res as any).status = "CONSUMED";
     }
 
@@ -2662,6 +2677,12 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     const res = this.quotaReservations.get(reservationId);
     if (!res || res.accounting_entity_id !== accountingEntityId) {
       throw new UniversalFoundationError(404, "NOT_FOUND", "Reservation not found");
+    }
+    if (res.status === "RELEASED") {
+      return { released: true };
+    }
+    if (res.status === "ACTIVE" && new Date(res.expires_at_utc) <= new Date()) {
+      (res as any).status = "EXPIRED";
     }
     if (res.status !== "ACTIVE") {
       throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${res.status}`);
@@ -2985,11 +3006,18 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     };
   }
 
+  private assertActiveMember(device: { accounting_entity_id: string; user_uid: string }): void {
+    if (this.opts.isActiveMember && !this.opts.isActiveMember(device.accounting_entity_id, device.user_uid)) {
+      throw new UniversalFoundationError(403, "FORBIDDEN", "No active membership in the device's accounting entity.");
+    }
+  }
+
   async createDeviceChallenge(deviceId: string, actorUid?: string): Promise<DeviceChallengeResponse> {
     const device = this.devices.get(deviceId);
     if (!device || device.status !== "ACTIVE" || (actorUid && device.user_uid !== actorUid)) {
       throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not enrolled or active");
     }
+    this.assertActiveMember(device);
 
     const nonce = randomBytes(32).toString("hex");
     const now = new Date();
@@ -3035,6 +3063,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     if (!device || device.status !== "ACTIVE" || (actorUid && device.user_uid !== actorUid)) {
       throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not active");
     }
+    this.assertActiveMember(device);
 
     const messageToSign = `${challengeNonce}:${payloadCanonicalHash}`;
     const pubKey = createPublicKey({

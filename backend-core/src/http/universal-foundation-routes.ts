@@ -767,12 +767,7 @@ export function registerUniversalFoundationRoutes(params: RegisterUniversalFound
       tokenVerifier,
       membershipStore,
     });
-    assertPermission(ctx.actor.role_code, "entity.read");
-    if (ctx.actor.role_code === "viewer") {
-      throw new MizanApiError("FORBIDDEN", "Viewer role cannot enroll operational devices.", {
-        required_action: "device.register",
-      });
-    }
+    assertPermission(ctx.actor.role_code, "device.register");
     verifyAeRequestHash(c, resolvedAeId, rawBody);
 
     const port = requireUniversalFoundationPort(persistence);

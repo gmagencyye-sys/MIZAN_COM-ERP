@@ -248,6 +248,8 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             END LOOP;
           END
         $migrator_owner$`);
+        // As in a real upgrade, the migrator owns the function that 0045 replaces.
+        await db.adminExec.exec(`ALTER FUNCTION public.fn_w0a_quota_headroom(uuid, text) OWNER TO ${quotedRole}`);
 
         const databaseUrl = process.env["DATABASE_URL"];
         assert.ok(databaseUrl, "DATABASE_URL is required for the TCP PostgreSQL migration-owner test");
@@ -273,7 +275,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             exec: async (sql: string) => { await migrationClient.query(sql); },
           };
           applied = await runForwardOnlyMigrations(migratorExec, only0040Dir);
-          assert.equal(applied.length, 5, "0040, 0041, 0042, 0043, and 0044 must apply in order under the non-superuser migrator");
+          assert.equal(applied.length, 6, "0040, 0041, 0042, 0043, 0044, and 0045 must apply in order under the non-superuser migrator");
           const afterMigration = await migrationClient.query<{ role_name: string }>("SELECT current_user AS role_name");
           assert.equal(afterMigration.rows[0]?.role_name, migrationRoleName, "0040 must RESET ROLE back to the non-superuser migrator");
         } finally {
@@ -283,12 +285,12 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       } else {
         applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       }
-      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 5 : 44);
+      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 6 : 45);
       if (db.mode === "tcp-pg-pool") {
         const migrationCount = await db.adminExec.query<{ count: number }>(
           "SELECT count(*)::int AS count FROM public.schema_migrations"
         );
-        assert.equal(migrationCount.rows[0]?.count, 44, "the database must contain the complete 0001..0044 migration history");
+        assert.equal(migrationCount.rows[0]?.count, 45, "the database must contain the complete 0001..0045 migration history");
       }
       const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
         `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls

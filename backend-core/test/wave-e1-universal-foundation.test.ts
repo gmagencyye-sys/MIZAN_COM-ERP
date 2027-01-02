@@ -911,7 +911,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   const spoofEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
     method: "POST",
     headers: {
-      Authorization: "Bearer valid-operator-token",
+      Authorization: "Bearer valid-owner-token",
       "Content-Type": "application/json",
       "Idempotency-Key": "idem-dev-spoof",
     },
@@ -929,7 +929,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   const missingAeEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
     method: "POST",
     headers: {
-      Authorization: "Bearer valid-operator-token",
+      Authorization: "Bearer valid-owner-token",
       "Content-Type": "application/json",
       "Idempotency-Key": "idem-dev-missing-ae",
     },
@@ -980,7 +980,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   const invalidKeyEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
     method: "POST",
     headers: {
-      Authorization: "Bearer valid-operator-token",
+      Authorization: "Bearer valid-owner-token",
       "Content-Type": "application/json",
       "Idempotency-Key": "idem-dev-bad-spki",
     },
@@ -993,13 +993,30 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   });
   assert.equal(invalidKeyEnrollRes.status, 422);
 
-  // Valid operator enrollment succeeds (201)
-  const validEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+  // Operator lacks device.register -> 403
+  const operatorEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
     method: "POST",
     headers: {
       Authorization: "Bearer valid-operator-token",
       "Content-Type": "application/json",
-      "Idempotency-Key": "idem-dev-valid-op",
+      "Idempotency-Key": "idem-dev-operator",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      device_name: "Operator Tablet",
+      platform: "android",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(operatorEnrollRes.status, 403);
+
+  // Valid owner enrollment succeeds (201)
+  const validEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-valid-owner",
     },
     body: JSON.stringify({
       accounting_entity_id: TEST_AE_ID,
@@ -1022,7 +1039,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   // Cross-user challenge fails with 403
   const crossUserChallengeRes = await app.request("/api/v1/devices/challenge", {
     method: "POST",
-    headers: { Authorization: "Bearer valid-owner-token", "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
     body: JSON.stringify({ device_id: enrolledDevice.id, client_timestamp: new Date().toISOString() }),
   });
   assert.equal(crossUserChallengeRes.status, 403);
@@ -1030,7 +1047,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   // Valid owner challenge succeeds (200)
   const challengeRes = await app.request("/api/v1/devices/challenge", {
     method: "POST",
-    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer valid-owner-token", "Content-Type": "application/json" },
     body: JSON.stringify({ device_id: enrolledDevice.id, client_timestamp: new Date().toISOString() }),
   });
   assert.equal(challengeRes.status, 200);
@@ -1043,7 +1060,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
 
   const verifyOkRes = await app.request("/api/v1/devices/verify-signature", {
     method: "POST",
-    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer valid-owner-token", "Content-Type": "application/json" },
     body: JSON.stringify({
       device_id: enrolledDevice.id,
       challenge_nonce: challengeData.challenge_nonce,
@@ -1056,7 +1073,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   // Replay fails with 401
   const replayRes = await app.request("/api/v1/devices/verify-signature", {
     method: "POST",
-    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer valid-owner-token", "Content-Type": "application/json" },
     body: JSON.stringify({
       device_id: enrolledDevice.id,
       challenge_nonce: challengeData.challenge_nonce,

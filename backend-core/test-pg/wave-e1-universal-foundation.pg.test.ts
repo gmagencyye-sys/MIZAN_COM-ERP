@@ -77,11 +77,11 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 44, "All 42 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 45, "All 42 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 44);
+    assert.equal(secondRun.length, 45);
     assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migrations 0026-0029 re-run must be 100% idempotent");
 
     // Verify 152 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027 + 2 in Migration 0028)
@@ -502,10 +502,27 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
     const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     const spkiB64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
 
-    const enrollRes = await app1.request("/api/v1/profile/devices/enroll", {
+    // Enrollment needs device.register (owner/admin): the operator is refused.
+    const operatorEnroll = await app1.request("/api/v1/profile/devices/enroll", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${tokenOperatorA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-dev-enroll-operator",
+      },
+      body: JSON.stringify({
+        accounting_entity_id: aeA,
+        device_name: "PG Operator Handheld",
+        platform: "android",
+        public_key_spki_base64: spkiB64,
+      }),
+    });
+    assert.equal(operatorEnroll.status, 403);
+
+    const enrollRes = await app1.request("/api/v1/profile/devices/enroll", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
         "Content-Type": "application/json",
         "Idempotency-Key": "pg-idem-dev-enroll",
       },
@@ -521,7 +538,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
 
     const chRes = await app1.request("/api/v1/devices/challenge", {
       method: "POST",
-      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${tokenOwnerA}`, "Content-Type": "application/json" },
       body: JSON.stringify({ device_id: deviceId, client_timestamp: new Date().toISOString() }),
     });
     assert.equal(chRes.status, 200);
@@ -534,7 +551,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
 
     const verifyOk = await app1.request("/api/v1/devices/verify-signature", {
       method: "POST",
-      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${tokenOwnerA}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         device_id: deviceId,
         challenge_nonce: chNonce,
@@ -546,7 +563,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Res
 
     const verifyReplay = await app1.request("/api/v1/devices/verify-signature", {
       method: "POST",
-      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${tokenOwnerA}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         device_id: deviceId,
         challenge_nonce: chNonce,
