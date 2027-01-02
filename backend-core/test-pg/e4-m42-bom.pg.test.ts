@@ -529,13 +529,13 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(applied.length, 44);
-      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 44);
+      assert.equal(applied.length, 45);
+      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 45);
       const replay = await runForwardOnlyMigrations(
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(replay.length, 44);
+      assert.equal(replay.length, 45);
       assert.ok(replay.every((entry) => !entry.newlyApplied));
 
       const migration0032 = readFileSync(
@@ -1337,7 +1337,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
     const db = await createIsolatedDb("e4_m43", "production-orders-vertical", { ensureRolesOnPglite: true, maxPoolSize: 10 });
     try {
       const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(applied.length, 44);
+      assert.equal(applied.length, 45);
       const world = await seedM42World(db);
       const m43Scale3Uom = randomUUID();
       await db.adminExec.query(

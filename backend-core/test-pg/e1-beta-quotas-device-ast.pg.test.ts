@@ -184,8 +184,10 @@ describe("PR-E1-Beta — quotas, device revocation and AST numbers (live Postgre
           }),
       };
       const ae = await newEntity();
-      const res = await call(`entities/${ae}/quotas/status`, undefined, null, appFor(runner));
-      assert.equal(res.status, 200, zone);
+      // GET status is read-only now; reserve is the path that inserts the default row.
+      const body = { resource_type: "JOURNAL_ENTRY", reserved_amount: "1" };
+      const res = await call(`entities/${ae}/quotas/reserve`, body, randomUUID(), appFor(runner));
+      assert.equal(res.status, 201, zone);
       assert.deepEqual(seen, ["UTC"], zone);
     }
   });
@@ -247,16 +249,19 @@ describe("PR-E1-Beta — quotas, device revocation and AST numbers (live Postgre
     assert.equal(((await status.json()) as any).data.resources.JOURNAL_ENTRY.used, "3");
   });
 
-  it("the DB guard's lifetime headroom surfaces as 503 QUOTA_EXCEEDED, not a server error", async () => {
-    const ae = await newEntity();
-    await seedLedger(ae, "10000", PREV);
-    for (const [path, body] of [
+  it("the DB headroom resets monthly, and this month's usage still surfaces as 503 QUOTA_EXCEEDED", async () => {
+    const attempts = [
       ["reserve", { resource_type: "JOURNAL_ENTRY", reserved_amount: "1" }],
       ["consume", { resource_type: "JOURNAL_ENTRY", delta_amount: "1" }],
-    ] as const) {
-      const res = await call(`entities/${ae}/quotas/${path}`, body);
-      assert.equal(res.status, 503, path);
-      assert.equal(((await res.json()) as any).error.code, "QUOTA_EXCEEDED");
+    ] as const;
+    for (const [at, expected] of [[PREV, [201, 200]], [CURR, [503, 503]]] as const) {
+      const ae = await newEntity();
+      await seedLedger(ae, "10000", at);
+      for (const [i, [path, body]] of attempts.entries()) {
+        const res = await call(`entities/${ae}/quotas/${path}`, body);
+        assert.equal(res.status, expected[i], `${path} ${at}`);
+        if (res.status === 503) assert.equal(((await res.json()) as any).error.code, "QUOTA_EXCEEDED");
+      }
     }
   });
 
