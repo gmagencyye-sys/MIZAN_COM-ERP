@@ -700,17 +700,6 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
     );
     const q = rowRes.rows[0];
     if (!q) {
-  async function withQuotaGuard<T>(write: () => Promise<T>): Promise<T> {
-    try {
-      return await write();
-    } catch (err) {
-      if (err instanceof Error && err.message.includes("QUOTA_LIMIT_EXCEEDED")) {
-        throw new UniversalFoundationError(503, "QUOTA_EXCEEDED", "Quota limit exceeded.");
-      }
-      throw err;
-    }
-  }
-
       throw new UniversalFoundationError(404, "NOT_FOUND", "Accounting entity quota record not found.");
     }
     return q;
@@ -807,10 +796,6 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
         available: (available > 0n ? available : 0n).toString(),
       };
     };
-         AND (
-           resource_type NOT IN ('JOURNAL_ENTRY', 'API_CALL')
-           OR recorded_at_utc >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-         )
 
     return {
       accounting_entity_id: accountingEntityId,
@@ -1300,7 +1285,6 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           resource_type: QuotaResourceType;
           reserved_amount: string;
           status: QuotaReservationResponse["status"];
-          ttl_seconds: number;
           idempotency_key: string;
           expires_at_utc: unknown;
           created_at_utc: unknown;
@@ -1375,11 +1359,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             payload.reference_document_id ?? null,
             payload.reservation_id ?? null,
           ]
-<<<<<<< Updated upstream
-        ));
-=======
         );
->>>>>>> Stashed changes
         const existing = existingRes.rows[0];
         if (existing) {
           if (
@@ -1422,7 +1402,6 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             throw new UniversalFoundationError(404, "NOT_FOUND", "Quota reservation not found.");
           }
           if (rsv.resource_type !== payload.resource_type) {
-          same_request: boolean;
             throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Reservation resource_type mismatch.");
           }
           if (rsv.status !== "ACTIVE") {
@@ -1538,7 +1517,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
            SET status = 'RELEASED', released_at_utc = now()
            WHERE id = $1`,
           [reservationId]
-        ));
+        );
         await appendUniversalAudit(tx, {
           accountingEntityId,
           actorPrincipalId,
