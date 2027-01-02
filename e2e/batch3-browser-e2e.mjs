@@ -6278,6 +6278,112 @@ async function main() {
     await checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`).getByText(/Purged|محذوف نهائياً/).waitFor();
     console.log("M47_M49_BROWSER_E2E=PASS (site create/edit/hierarchy/main transfer, upload/archive/confirmed purge, reload+signInAndSync, negative RELEASE, zero GL variance)");
 
+    // PR-E1-Beta — entity switching through the real top-bar switcher (audit + invitations races).
+    const betaAeId = randomUUID();
+    const betaName = "Al-Mizan Beta Switch Entity";
+    await adminExec.query(
+      `INSERT INTO public.accounting_entities (
+         id, workspace_id, entity_type, display_name, setup_state, base_currency_code, entity_timezone,
+         created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+       ) VALUES ($1, $2, 'business', $3, 'configured', 'SAR', 'Asia/Riyadh', $4, 'Salma Batch3 Checker', $4, 'Salma Batch3 Checker')`,
+      [betaAeId, wsId, betaName, checkerId]
+    );
+    await adminExec.query(
+      `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+       VALUES ($1, $2, 'owner', 'active')`,
+      [betaAeId, checkerId]
+    );
+    // The switcher lists entities through the user's workspace membership.
+    await adminExec.query(
+      `INSERT INTO public.workspace_memberships (workspace_id, principal_id, role_code, membership_status)
+       VALUES ($1, $2, 'owner', 'active') ON CONFLICT (workspace_id, principal_id) DO NOTHING`,
+      [wsId, checkerId]
+    );
+    const staleInvitee = "stale-entity-a-invitee@example.com";
+    await adminExec.query(
+      `INSERT INTO public.workspace_invitations
+         (id, workspace_id, accounting_entity_id, invited_email, role_code, status, token_hash, invited_by_principal_id, expires_at)
+       VALUES ($1, $2, $3, $4, 'viewer', 'PENDING', $5, $6, now() + interval '7 days')`,
+      [randomUUID(), wsId, aeId, staleInvitee, randomUUID().replaceAll("-", "").repeat(2), checkerId]
+    );
+
+    // Service workers are blocked so that page.route sees every API request.
+    const betaContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
+    const betaPage = await betaContext.newPage();
+    betaPage.on("pageerror", (err) => pageErrors.push(err.message));
+    await betaPage.goto(viteOrigin, { waitUntil: "networkidle" });
+    await signInAndSync(betaPage, checkerEmail);
+
+    const betaSwitcher = betaPage.locator('select[aria-label="تبديل المنشأة"], select[aria-label="Switch company"]');
+    const betaSwitchTo = async (entityId) => {
+      await betaSwitcher.selectOption(entityId);
+      await betaPage.waitForSelector(`[data-testid="topbar-context"][data-entity-id="${entityId}"]`);
+    };
+    await betaSwitcher.locator(`option[value="${betaAeId}"]`).waitFor({ state: "attached" });
+
+    // From here on workspaces cannot be re-fetched: the switcher must survive on the state it already has.
+    await betaPage.route("**/api/v1/me/workspaces", (route) => route.abort());
+    await betaSwitchTo(betaAeId);
+    await betaPage.waitForTimeout(1000);
+    assert.equal(await betaSwitcher.count(), 1, "Workspace switcher must remain after an entity switch without a reload");
+    await betaSwitchTo(aeId);
+
+    const holdRequests = async (matches) => {
+      const held = [];
+      const handler = async (route) => {
+        if (route.request().method() === "GET" && matches(new URL(route.request().url()))) held.push(route);
+        else await route.fallback();
+      };
+      await betaPage.route("**/api/v1/entities/**", handler);
+      return {
+        async waitFor(n) {
+          for (let i = 0; i < 100 && held.length < n; i += 1) await betaPage.waitForTimeout(100);
+          assert.equal(held.length >= n, true, `expected ${n} held requests, saw ${held.length}`);
+        },
+        async release() {
+          const done = held.map((route) => betaPage.waitForResponse((r) => r.request() === route.request()));
+          for (const route of held) await route.continue();
+          await Promise.all(done);
+          await betaPage.waitForTimeout(1000);
+          await betaPage.unroute("**/api/v1/entities/**", handler);
+        },
+      };
+    };
+    // Syncing goes through settings; it restores entity A's permissions after a switch.
+    const betaSyncEntityA = async (navTabTestId) => {
+      await openDeveloperDiagnostics(betaPage);
+      await Promise.all([
+        betaPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
+        betaPage.click('[data-testid="connect-refresh-btn"]'),
+      ]);
+      await betaPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
+      await clickNavTestId(betaPage, navTabTestId);
+    };
+
+    // Audit race: entity A's filtered response lands after the switch to B.
+    await betaSyncEntityA("nav-governance");
+    await betaPage.waitForSelector('[data-testid="audit-events-table"]');
+    const auditHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/audit-events`);
+    await betaPage.fill('[data-testid="audit-filter-entity-table"]', "e2e_offpage_marker");
+    await auditHold.waitFor(1);
+    await betaSwitchTo(betaAeId);
+    await auditHold.release();
+    assert.equal((await betaPage.locator("body").textContent()).includes("Offpage Actor"), false, "Stale audit rows of entity A must not appear in entity B");
+
+    // Invitations race: entity A's list lands after the switch to B.
+    await betaSwitchTo(aeId);
+    await betaSyncEntityA("nav-onboarding");
+    await betaPage.getByRole("button", { name: /^(دعوات الفريق والأعضاء|Team & Invitations)$/ }).click();
+    await betaPage.getByText(staleInvitee).waitFor();
+    const inviteHold = await holdRequests((u) => u.pathname === `/api/v1/entities/${aeId}/invitations`);
+    await betaPage.getByRole("button", { name: /^(تحديث|Refresh)$/ }).click();
+    await inviteHold.waitFor(1);
+    await betaSwitchTo(betaAeId);
+    await inviteHold.release();
+    assert.equal(await betaPage.getByText(staleInvitee).count(), 0, "Stale invitations of entity A must not appear in entity B");
+    await betaContext.close();
+    console.log("E1_BETA_ENTITY_SWITCH_BROWSER_E2E=PASS (switcher persists, stale audit and invitation responses ignored)");
+
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
     assert.ok(diagnosticLogs.length >= 7, "Expected structured internal diagnostics for 403/409 negative checks");
