@@ -2328,7 +2328,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             "audit_logs",
             accountingEntityId,
             null,
-            `Exported ${rowCount} audit log row(s) to CSV${filterLabel}`,
+            `Authorized export request (client-reported row_count): Exported ${rowCount} audit log row(s) to CSV${filterLabel}`,
             requestId,
           ]
         );

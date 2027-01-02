@@ -150,6 +150,28 @@ describe("PR-E1-Alpha — M48/M55/config regressions (REST + PostgreSQL)", () =>
     }
   });
 
+  it("M55 export-csv: invalid client-reported row_count is 422 and records nothing", async () => {
+    const url = `/api/v1/entities/${aeA}/audit-events/export-csv`;
+    const count = async () =>
+      (
+        await db.adminExec.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'audit_log.export_csv'",
+          [aeA]
+        )
+      ).rows[0]!.n;
+    const before = await count();
+    for (const body of [{ row_count: -1 }, { row_count: 1.5 }, { row_count: "3" }, { row_count: null }, { row_count: 9007199254740992 }, []]) {
+      assert.equal((await call("POST", url, "owner", body)).status, 422, JSON.stringify(body));
+    }
+    assert.equal(await count(), before);
+    assert.equal((await call("POST", url, "owner", { row_count: 7 })).status, 200);
+    const last = await db.adminExec.query<{ row: string }>(
+      "SELECT row_to_json(a)::text AS row FROM public.audit_logs a WHERE accounting_entity_id = $1 AND action = 'audit_log.export_csv' AND a.summary LIKE '%Exported 7 audit%'",
+      [aeA]
+    );
+    assert.ok(last.rows[0]?.row.includes("Authorized export request (client-reported row_count)"));
+  });
+
   it("M55 filters: each alone, combined, total_count parity, date-only end of day, 422 and entity isolation", async () => {
     const get = (query: string, who = "owner", ae = aeA) =>
       call("GET", `/api/v1/entities/${ae}/audit-events?${query}`, who);
